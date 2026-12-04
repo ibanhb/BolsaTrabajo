@@ -1,7 +1,7 @@
 // ========================================================
 // SISTEMA AUTOMATIZADO DE CURADURÍA Y BOLSA DE EMPLEO
 // ARCHIVO MAESTRO DE PRODUCCIÓN (codigo.gs)
-// Versión: 2.6.4 - Senior Engineering Architecture
+// Versión: 2.6.5 - Senior Engineering Architecture
 // Generado automáticamente a partir de los módulos en src/
 // ========================================================
 
@@ -9,7 +9,7 @@
 // MÓDULO: CONFIGURACIÓN GENERAL DEL SISTEMA (Config.gs)
 // ========================================================
 
-const VERSION_SISTEMA = "2.6.4";
+const VERSION_SISTEMA = "2.6.5";
 const DIAS_MAXIMOS_FEEDS = 7; // Ingesta de feeds y Gmail: analiza solo vacantes de los últimos 7 días
 const DIAS_MAXIMOS_PORTAL = 15; // Portal Web: muestra ofertas de hasta 15 días y luego se ocultan
 const DIAS_MAXIMOS = DIAS_MAXIMOS_PORTAL; // Compatibilidad retroactiva
@@ -189,10 +189,12 @@ function hasWordMatch(normText, terms) {
 function isPresentialJob(title, text) {
   const full = normalizeText(`${title} ${text || ''}`);
   const markers = [
-    "presencial", "presenciales", "en sitio", "on-site", "onsite", "on site",
-    "en oficina", "trabajo de campo", "en sucursal", "en tienda",
-    "acudir a instalaciones", "hibrido", "hibrida", "hybrid",
-    "no remoto", "not remote", "non-remote", "no es remoto"
+    "presencial", "presenciales", "100% presencial", "esquema presencial", "modalidad presencial",
+    "en sitio", "on-site", "onsite", "on site", "en oficina", "in-office", "in office",
+    "office-based", "office based", "in-person", "in person", "trabajo de campo",
+    "en sucursal", "en tienda", "en planta", "cedis", "oficinas en", "acudir a instalaciones",
+    "disponibilidad para trasladarse", "radicar en", "residencia en",
+    "hibrido", "hibrida", "hybrid", "no remoto", "not remote", "non-remote", "no es remoto"
   ];
   return hasWordMatch(full, markers);
 }
@@ -250,6 +252,19 @@ function hasRemoteIndications(title, description, location) {
   const cleanDesc = stripSyntheticRemoteText(description);
   const cleanLoc = stripSyntheticRemoteText(location);
   return isExplicitlyRemote(`${title || ''} ${cleanDesc} ${cleanLoc}`);
+}
+
+/**
+ * Valida estrictamente que la oferta sea 100% remota (plataforma remota o indicio real sin presencialidad).
+ * @param {string} title - Título de la vacante.
+ * @param {string} description - Descripción o requisitos.
+ * @param {string} location - Ubicación declarada.
+ * @param {string} link - URL de la oferta.
+ * @return {boolean} True únicamente si la modalidad 100% remota está confirmada.
+ */
+function isConfirmedRemote(title, description, location, link) {
+  if (isPresentialJob(title, `${description || ''} ${location || ''}`)) return false;
+  return hasRemoteIndications(title, description, location) || isRemoteBoardUrl(link);
 }
 
 /**
@@ -578,16 +593,15 @@ function processSingleRssItem(item, isAtom, ns, existingLinks, dateMap) {
   const fecha = normalizeDate(data.date);
   if (!isRecentDate(fecha, DIAS_MAXIMOS_FEEDS)) return null;
 
-  const hasClue = hasRemoteIndications(data.title, fullDesc, '');
-  if (!isRemoteBoardUrl(link) && !hasClue) return null;
+  if (!isConfirmedRemote(data.title, fullDesc, '', link)) return null;
 
   dateMap.set(link, fecha);
   return {
     title: data.title,
     link: link,
     fechaPublicacion: fecha,
-    modalidad: hasClue ? "Remoto" : "",
-    location: hasClue ? 'LATAM / Remoto' : 'LATAM',
+    modalidad: "Remoto",
+    location: 'LATAM / Remoto',
     description: fullDesc.substring(0, 1800),
     idioma: detectLanguage(data.title, link, fullDesc),
     source: "RSS"
@@ -625,12 +639,12 @@ function parseRssResponse(urlFeed, response, existingLinks, dateMap) {
 function resolveJsonRemoteModality(job, fuente, title, fullDesc, loc) {
   const attrs = job.attributes || {};
   if (job.remote === false || attrs.remote === false) return null;
-  if (attrs.remote_modality === 'no_remote' || attrs.remote_modality === 'hybrid') return null;
+  if (attrs.remote_modality === 'no_remote' || attrs.remote_modality === 'hybrid' || attrs.remote_modality === 'remote_local') return null;
   if (isPresentialJob(title, `${fullDesc} ${loc}`)) return null;
 
-  const apiRemote = job.remote === true || attrs.remote === true || attrs.remote_modality === 'fully_remote' || attrs.remote_modality === 'remote_local';
-  if (apiRemote || hasRemoteIndications(title, fullDesc, loc)) return 'Remoto';
-  return isTrustedRemoteSource(fuente.name, '') ? '' : null;
+  const apiRemote = job.remote === true || attrs.remote === true || attrs.remote_modality === 'fully_remote';
+  if (apiRemote || hasRemoteIndications(title, fullDesc, loc) || isTrustedRemoteSource(fuente.name, '')) return 'Remoto';
+  return null;
 }
 
 /**
@@ -656,7 +670,7 @@ function mapSingleJsonJob(job, fuente, existingLinks, dateMap) {
     link,
     fechaPublicacion: fecha,
     modalidad,
-    location: rawLoc || (modalidad === 'Remoto' ? 'LATAM / Remoto' : 'LATAM'),
+    location: rawLoc || 'LATAM / Remoto',
     description: rawDesc.substring(0, 1800),
     idioma: detectLanguage(title, link, rawDesc),
     source: fuente.name
@@ -741,13 +755,12 @@ function mapEmailAiJobs(items, fecha, existingLinks, dateMap) {
     const desc = String(item.descripcion || "").trim();
     const loc = String(item.ubicacion || "").trim();
     if (!title || !/^https?:\/\//i.test(link) || existingLinks.has(link)) return;
-    if (isExcludedRole(title, `${desc} ${loc}`)) return;
-    const hasClue = hasRemoteIndications(title, desc, loc) || item.es_remoto_confirmado === true;
-    if (!isRemoteBoardUrl(link) && !hasClue) return;
+    if (isExcludedRole(title, `${desc} ${loc}`) || item.es_remoto_confirmado === false) return;
+    if (!isConfirmedRemote(title, desc, loc, link)) return;
     dateMap.set(link, fecha);
     result.push({
       title, company: String(item.empresa || "").trim(), link, fechaPublicacion: fecha,
-      modalidad: hasClue ? "Remoto" : "", location: loc || (hasClue ? "LATAM / Remoto" : "LATAM"),
+      modalidad: "Remoto", location: loc || "LATAM / Remoto",
       description: desc.substring(0, 1200), idioma: detectLanguage(title, link, desc), source: "Correo / Gmail"
     });
   });
@@ -761,8 +774,8 @@ function extractEmailJobsWithAi(subject, sender, fecha, structuredText, existing
   const apiKey = typeof getGeminiApiKey === "function" ? getGeminiApiKey() : "";
   if (!apiKey || !structuredText || !structuredText.includes("[URL:")) return null;
   const prompt = [
-    "Extrae ÚNICAMENTE vacantes de empleo reales y 100% REMOTAS del siguiente correo.",
-    "Ignora botones UI ('Ver empleos', 'Postularse', logos, privacidad) y DESCARTA todo empleo presencial, híbrido, de oficina o sucursal.",
+    "Extrae ÚNICAMENTE vacantes reales y 100% REMOTAS del correo; incluye el indicio remoto en ubicacion o descripcion.",
+    "Ignora botones UI ('Ver empleos', logos) y DESCARTA todo empleo local, presencial, híbrido o sin confirmación remota.",
     `Asunto: ${subject} | Remitente: ${sender}\nContenido:\n${structuredText}`
   ].join("\n\n");
   const schema = {
@@ -844,8 +857,8 @@ function buildHtmlJobMatch(match, htmlBody, subject, fecha, existingLinks, dateM
 
   dateMap.set(url, fecha);
   return {
-    title: texto, link: url, fechaPublicacion: fecha, modalidad: isRemote ? "Remoto" : "",
-    location: isRemote ? 'LATAM / Remoto' : 'LATAM',
+    title: texto, link: url, fechaPublicacion: fecha, modalidad: "Remoto",
+    location: 'LATAM / Remoto',
     description: snippet.length > 25 ? `Detalle: ${snippet.substring(0, 450)}` : `Oferta vía correo: ${texto}`,
     idioma: detectLanguage(texto, url, snippet), source: "Correo / Gmail"
   };
@@ -1005,8 +1018,8 @@ function applyEnrichmentToJob(job, html) {
     ...job,
     title,
     company,
-    modalidad: remoteConfirmed ? 'Remoto' : '',
-    location: (ld && ld.location && !remoteConfirmed) ? ld.location : job.location,
+    modalidad: 'Remoto',
+    location: job.location || 'LATAM / Remoto',
     description: fullDesc.substring(0, 1800)
   };
 }
@@ -1123,8 +1136,8 @@ function getPromptNiches() {
  */
 function getPromptRules() {
   return [
-    "2. FILTRO ESTRICTO 100% REMOTO: DESCARTA cualquier puesto PRESENCIAL, en oficina, tienda/sucursal, trabajo de campo o HÍBRIDO. Si existe duda razonable de asistencia física o ciudad presencial sin teletrabajo explícito, marca es_remoto_confirmado: false y nivel_confianza: 'baja'.",
-    "3. ETIQUETA 'Remoto': Asigna modalidad: 'Remoto' únicamente cuando la vacante tenga indicios claros de teletrabajo; de lo contrario deja '' y no agregues '/ Remoto' en ubicacion.",
+    "2. FILTRO ESTRICTO 100% REMOTO: Esta bolsa publica ÚNICAMENTE empleos 100% REMOTOS. DESCARTA cualquier puesto presencial, en oficina, sucursal/tienda, trabajo de campo, HÍBRIDO o donde la ubicación sea solo física sin teletrabajo explícito.",
+    "3. CONFIRMACIÓN OBLIGATORIA: Si no hay certeza clara de que es 100% remoto, omite la vacante de tu respuesta o marca es_remoto_confirmado: false y nivel_confianza: 'baja'. Todas las vacantes aprobadas deben llevar modalidad: 'Remoto'.",
     "4. REGIONALIZACIÓN E IDIOMA: Admitir puestos para México/LATAM o Global que acepten LATAM en Español o Inglés (descartar US-only, Europa o idiomas distintos).",
     "5. REQUISITOS ÚTILES: Sintetiza en español herramientas/stack, experiencia requerida, nivel de idioma y sueldo (si aparece), sin inventar datos."
   ].join("\n");
@@ -1148,7 +1161,7 @@ function getGeminiResponseSchema() {
       type: "OBJECT",
       properties: {
         fecha: { type: "STRING" }, titulo: { type: "STRING" }, empresa: { type: "STRING" },
-        modalidad: { type: "STRING", enum: ["Remoto", ""] }, ubicacion: { type: "STRING" },
+        modalidad: { type: "STRING", enum: ["Remoto"] }, ubicacion: { type: "STRING" },
         requisitos: { type: "STRING" }, enlace: { type: "STRING" },
         idioma: { type: "STRING", enum: ["Español", "Inglés"] }, categoria: { type: "STRING" },
         es_remoto_confirmado: { type: "BOOLEAN" }, nivel_confianza: { type: "STRING", enum: ["alta", "media", "baja"] }
@@ -1181,7 +1194,10 @@ function parseGeminiResponse(rawResponse) {
     if (!json.candidates || !json.candidates[0] || !json.candidates[0].content) return [];
     const list = JSON.parse(json.candidates[0].content.parts[0].text);
     if (!Array.isArray(list)) return [];
-    return list.filter(item => item && item.es_remoto_confirmado !== false && item.nivel_confianza !== 'baja');
+    return list.filter(item =>
+      item && item.es_remoto_confirmado === true && item.nivel_confianza !== 'baja' &&
+      item.modalidad === 'Remoto' && !isExcludedRole(item.titulo, `${item.requisitos || ''} ${item.ubicacion || ''}`)
+    );
   } catch (e) {
     Logger.log("Error al deserializar la respuesta JSON de Gemini: " + e.message);
     return [];
@@ -1234,13 +1250,14 @@ function saveCuratedJobs(curatedJobs, dateMap) {
 }
 
 /**
- * Normaliza la modalidad: rechaza presenciales (null), marca "Remoto" solo con indicios reales, o deja vacío ("").
+ * Normaliza la modalidad: exige teletrabajo confirmado o fuente remota dedicada; rechaza el resto (null).
  */
-function normalizeModality(rawMod, title, reqs, loc) {
+function normalizeModality(rawMod, title, reqs, loc, link) {
   const m = normalizeText(rawMod || "").trim();
   if (m.includes("presencial") || m.includes("hibrid") || m.includes("hybrid") || m.includes("sitio")) return null;
-  if (hasRemoteIndications(title, reqs, loc) || isExplicitlyRemote(m)) return "Remoto";
-  return "";
+  if (isPresentialJob(title, `${reqs || ''} ${loc || ''}`)) return null;
+  if (isConfirmedRemote(title, reqs, loc, link) || isExplicitlyRemote(m)) return "Remoto";
+  return null;
 }
 
 /**
@@ -1259,22 +1276,21 @@ function sanitizeJobRow(job, dateMap, today) {
     link = tempUrl;
   }
   if (!/^https?:\/\//i.test(link) && !/^mailto:/i.test(link)) return null;
-  const mod = normalizeModality(job.modalidad, title, reqs, loc);
-  if (mod === null || isPresentialJob(title, reqs)) return null;
+  const mod = normalizeModality(job.modalidad, title, reqs, loc, link);
+  if (!mod) return null;
 
-  if (!mod) loc = loc.replace(/\s*\/\s*remoto/gi, '').trim() || "LATAM";
-  if (loc.length > 30 || loc.toLowerCase().includes("vacante")) loc = mod ? "LATAM / Remoto" : "LATAM";
-  reqs = cleanSyntheticReqs(reqs, Boolean(mod));
+  if (loc.length > 30 || loc.toLowerCase().includes("vacante")) loc = "LATAM / Remoto";
+  reqs = cleanSyntheticReqs(reqs, true);
   if (/^https?:\/\//i.test(reqs) || !reqs) reqs = `Oportunidad en ${company}. Revisa los detalles en el enlace.`;
 
   const date = parseYmdDate(dateMap.get(link) || job.fecha) || today;
   const lang = job.idioma || detectLanguage(title, link, "");
   const rawCat = job.categoria || detectCategory(title, reqs);
-  return [date, title, company, mod, loc, reqs, link, lang, mod ? rawCat : (rawCat === 'General / Remoto' ? 'General' : rawCat)];
+  return [date, title, company, mod, loc, reqs, link, lang, rawCat];
 }
 
 /**
- * Normaliza y repara filas históricas en la base de datos sin eliminar ninguna vacante válida.
+ * Normaliza y depura filas históricas: conserva únicamente vacantes 100% remotas confirmadas.
  */
 function sanitizeExistingRow(row) {
   let [date, title, company, mod, loc, reqs, link, lang, cat] = row;
@@ -1294,16 +1310,15 @@ function sanitizeExistingRow(row) {
     loc = "LATAM";
   }
 
-  const safeMod = hasRemoteIndications(title, reqs, loc) ? "Remoto" : "";
-  if (!safeMod) loc = loc.replace(/\s*\/\s*remoto/gi, '').trim() || "LATAM";
-  if (loc.length > 30 || loc.toLowerCase().includes("vacante") || loc.toLowerCase().includes("himalayas")) loc = safeMod ? "LATAM / Remoto" : "LATAM";
-  reqs = cleanSyntheticReqs(reqs, Boolean(safeMod));
+  if (!isConfirmedRemote(title, reqs, loc, link)) return null;
+  if (loc.length > 30 || loc.toLowerCase().includes("vacante") || loc.toLowerCase().includes("himalayas")) loc = "LATAM / Remoto";
+  reqs = cleanSyntheticReqs(reqs, true);
   if (/^https?:\/\//i.test(reqs) || !reqs) reqs = `Oportunidad en ${company || 'empresa destacada'}. Revisa los requisitos en el enlace.`;
 
   const safeDate = parseYmdDate(date) || Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");
   const rawCat = cat || detectCategory(title, reqs);
-  const safeCat = safeMod ? rawCat : (rawCat === 'General / Remoto' ? 'General' : rawCat);
-  return [safeDate, title, company, safeMod, loc, reqs, link, detectLanguage(title, link, ""), safeCat];
+  const safeCat = rawCat === 'General / Remoto' ? 'General' : rawCat;
+  return [safeDate, title, company, "Remoto", loc, reqs, link, detectLanguage(title, link, ""), safeCat];
 }
 
 /**
@@ -1413,19 +1428,19 @@ function buildPortalRow(row) {
   if (!lang) return null;
 
   const rawLoc = String(row[4] || 'LATAM').trim();
-  const isRemote = hasRemoteIndications(title, row[5], rawLoc);
+  if (!isConfirmedRemote(title, row[5], rawLoc, link)) return null;
   const rawCat = String(row[8] || detectCategory(title, row[5])).trim();
 
   return {
     fecha: dateStr,
     titulo: title,
     empresa: String(row[2] || 'Empresa').trim(),
-    modalidad: isRemote ? "Remoto" : "",
-    ubicacion: isRemote ? rawLoc : (rawLoc.replace(/\s*\/\s*remoto/gi, '').trim() || 'LATAM'),
-    requisitos: cleanSyntheticReqs(row[5], isRemote),
+    modalidad: "Remoto",
+    ubicacion: rawLoc || 'LATAM / Remoto',
+    requisitos: cleanSyntheticReqs(row[5], true),
     enlace: link,
     idioma: lang,
-    categoria: isRemote ? rawCat : (rawCat === 'General / Remoto' ? 'General' : rawCat)
+    categoria: rawCat === 'General / Remoto' ? 'General' : rawCat
   };
 }
 

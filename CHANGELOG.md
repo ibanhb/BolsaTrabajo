@@ -6,6 +6,23 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [2.6.5] - 2026-12-03
+### 🎯 Cero Tolerancia a Vacantes Locales (Portal y Base de Datos 100% Remotos)
+#### Planeación y Causa Raíz
+Se detectó que seguían apareciendo vacantes locales en el portal web debido a tres causas:
+1. `buildPortalRow` en [src/WebController.gs](src/WebController.gs) permitía renderizar vacantes sin confirmación remota (`modalidad: ""`) siempre que no incluyeran literalmente la palabra `"presencial"`.
+2. `normalizeModality` y `sanitizeExistingRow` en [src/DatabaseService.gs](src/DatabaseService.gs) persistían filas con `modalidad: ""` en lugar de rechazarlas cuando faltaban indicios remotos reales.
+3. El esquema de salida en [src/GeminiService.gs](src/GeminiService.gs) admitía `modalidad: ""` y `FeedsService.gs` aceptaba la modalidad `remote_local` de GetOnBoard.
+
+#### Cambios Implementados
+* **Added:** Función `isConfirmedRemote` y ampliación de marcadores locales/oficina en `isPresentialJob` dentro de [src/TextSanitizer.gs](src/TextSanitizer.gs) (`in-office`, `esquema presencial`, `disponibilidad para trasladarse`, `radicar en`, etc.).
+* **Changed:** [src/WebController.gs](src/WebController.gs) (`buildPortalRow`) oculta automáticamente (`return null`) toda fila histórica o actual que no pase `isConfirmedRemote()`, mostrando únicamente vacantes `Remoto` confirmadas.
+* **Changed:** [src/DatabaseService.gs](src/DatabaseService.gs) (`normalizeModality` y `sanitizeExistingRow`) rechaza cualquier vacante sin confirmación remota y permite purgar filas locales existentes mediante `ejecutarLimpiezaDeDatos()`.
+* **Changed:** [src/GeminiService.gs](src/GeminiService.gs), [src/FeedsService.gs](src/FeedsService.gs), [src/GmailService.gs](src/GmailService.gs) y [src/EnrichmentService.gs](src/EnrichmentService.gs) restringen el pipeline a `modalidad: "Remoto"`, descartan `remote_local` en GetOnBoard y validan indicios reales en respuestas IA de Gmail.
+* **Changed:** Versión actualizada a `2.6.5` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+
+---
+
 ## [2.6.4] - 2026-12-03
 ### 🔐 Migración de `SPREADSHEET_ID` / `SHEET_NAME` a Propiedades del Script y Saneamiento de Rutas
 #### Planeación y Causa Raíz

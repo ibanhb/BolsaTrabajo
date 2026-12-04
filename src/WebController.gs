@@ -43,19 +43,19 @@ function buildPortalRow(row) {
   if (!lang) return null;
 
   const rawLoc = String(row[4] || 'LATAM').trim();
-  const isRemote = hasRemoteIndications(title, row[5], rawLoc);
+  if (!isConfirmedRemote(title, row[5], rawLoc, link)) return null;
   const rawCat = String(row[8] || detectCategory(title, row[5])).trim();
 
   return {
     fecha: dateStr,
     titulo: title,
     empresa: String(row[2] || 'Empresa').trim(),
-    modalidad: isRemote ? "Remoto" : "",
-    ubicacion: isRemote ? rawLoc : (rawLoc.replace(/\s*\/\s*remoto/gi, '').trim() || 'LATAM'),
-    requisitos: cleanSyntheticReqs(row[5], isRemote),
+    modalidad: "Remoto",
+    ubicacion: rawLoc || 'LATAM / Remoto',
+    requisitos: cleanSyntheticReqs(row[5], true),
     enlace: link,
     idioma: lang,
-    categoria: isRemote ? rawCat : (rawCat === 'General / Remoto' ? 'General' : rawCat)
+    categoria: rawCat === 'General / Remoto' ? 'General' : rawCat
   };
 }
 

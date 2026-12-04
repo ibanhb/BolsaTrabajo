@@ -91,16 +91,15 @@ function processSingleRssItem(item, isAtom, ns, existingLinks, dateMap) {
   const fecha = normalizeDate(data.date);
   if (!isRecentDate(fecha, DIAS_MAXIMOS_FEEDS)) return null;
 
-  const hasClue = hasRemoteIndications(data.title, fullDesc, '');
-  if (!isRemoteBoardUrl(link) && !hasClue) return null;
+  if (!isConfirmedRemote(data.title, fullDesc, '', link)) return null;
 
   dateMap.set(link, fecha);
   return {
     title: data.title,
     link: link,
     fechaPublicacion: fecha,
-    modalidad: hasClue ? "Remoto" : "",
-    location: hasClue ? 'LATAM / Remoto' : 'LATAM',
+    modalidad: "Remoto",
+    location: 'LATAM / Remoto',
     description: fullDesc.substring(0, 1800),
     idioma: detectLanguage(data.title, link, fullDesc),
     source: "RSS"
@@ -138,12 +137,12 @@ function parseRssResponse(urlFeed, response, existingLinks, dateMap) {
 function resolveJsonRemoteModality(job, fuente, title, fullDesc, loc) {
   const attrs = job.attributes || {};
   if (job.remote === false || attrs.remote === false) return null;
-  if (attrs.remote_modality === 'no_remote' || attrs.remote_modality === 'hybrid') return null;
+  if (attrs.remote_modality === 'no_remote' || attrs.remote_modality === 'hybrid' || attrs.remote_modality === 'remote_local') return null;
   if (isPresentialJob(title, `${fullDesc} ${loc}`)) return null;
 
-  const apiRemote = job.remote === true || attrs.remote === true || attrs.remote_modality === 'fully_remote' || attrs.remote_modality === 'remote_local';
-  if (apiRemote || hasRemoteIndications(title, fullDesc, loc)) return 'Remoto';
-  return isTrustedRemoteSource(fuente.name, '') ? '' : null;
+  const apiRemote = job.remote === true || attrs.remote === true || attrs.remote_modality === 'fully_remote';
+  if (apiRemote || hasRemoteIndications(title, fullDesc, loc) || isTrustedRemoteSource(fuente.name, '')) return 'Remoto';
+  return null;
 }
 
 /**
@@ -169,7 +168,7 @@ function mapSingleJsonJob(job, fuente, existingLinks, dateMap) {
     link,
     fechaPublicacion: fecha,
     modalidad,
-    location: rawLoc || (modalidad === 'Remoto' ? 'LATAM / Remoto' : 'LATAM'),
+    location: rawLoc || 'LATAM / Remoto',
     description: rawDesc.substring(0, 1800),
     idioma: detectLanguage(title, link, rawDesc),
     source: fuente.name

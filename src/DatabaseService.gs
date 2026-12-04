@@ -43,13 +43,14 @@ function saveCuratedJobs(curatedJobs, dateMap) {
 }
 
 /**
- * Normaliza la modalidad: rechaza presenciales (null), marca "Remoto" solo con indicios reales, o deja vacío ("").
+ * Normaliza la modalidad: exige teletrabajo confirmado o fuente remota dedicada; rechaza el resto (null).
  */
-function normalizeModality(rawMod, title, reqs, loc) {
+function normalizeModality(rawMod, title, reqs, loc, link) {
   const m = normalizeText(rawMod || "").trim();
   if (m.includes("presencial") || m.includes("hibrid") || m.includes("hybrid") || m.includes("sitio")) return null;
-  if (hasRemoteIndications(title, reqs, loc) || isExplicitlyRemote(m)) return "Remoto";
-  return "";
+  if (isPresentialJob(title, `${reqs || ''} ${loc || ''}`)) return null;
+  if (isConfirmedRemote(title, reqs, loc, link) || isExplicitlyRemote(m)) return "Remoto";
+  return null;
 }
 
 /**
@@ -68,22 +69,21 @@ function sanitizeJobRow(job, dateMap, today) {
     link = tempUrl;
   }
   if (!/^https?:\/\//i.test(link) && !/^mailto:/i.test(link)) return null;
-  const mod = normalizeModality(job.modalidad, title, reqs, loc);
-  if (mod === null || isPresentialJob(title, reqs)) return null;
+  const mod = normalizeModality(job.modalidad, title, reqs, loc, link);
+  if (!mod) return null;
 
-  if (!mod) loc = loc.replace(/\s*\/\s*remoto/gi, '').trim() || "LATAM";
-  if (loc.length > 30 || loc.toLowerCase().includes("vacante")) loc = mod ? "LATAM / Remoto" : "LATAM";
-  reqs = cleanSyntheticReqs(reqs, Boolean(mod));
+  if (loc.length > 30 || loc.toLowerCase().includes("vacante")) loc = "LATAM / Remoto";
+  reqs = cleanSyntheticReqs(reqs, true);
   if (/^https?:\/\//i.test(reqs) || !reqs) reqs = `Oportunidad en ${company}. Revisa los detalles en el enlace.`;
 
   const date = parseYmdDate(dateMap.get(link) || job.fecha) || today;
   const lang = job.idioma || detectLanguage(title, link, "");
   const rawCat = job.categoria || detectCategory(title, reqs);
-  return [date, title, company, mod, loc, reqs, link, lang, mod ? rawCat : (rawCat === 'General / Remoto' ? 'General' : rawCat)];
+  return [date, title, company, mod, loc, reqs, link, lang, rawCat];
 }
 
 /**
- * Normaliza y repara filas históricas en la base de datos sin eliminar ninguna vacante válida.
+ * Normaliza y depura filas históricas: conserva únicamente vacantes 100% remotas confirmadas.
  */
 function sanitizeExistingRow(row) {
   let [date, title, company, mod, loc, reqs, link, lang, cat] = row;
@@ -103,16 +103,15 @@ function sanitizeExistingRow(row) {
     loc = "LATAM";
   }
 
-  const safeMod = hasRemoteIndications(title, reqs, loc) ? "Remoto" : "";
-  if (!safeMod) loc = loc.replace(/\s*\/\s*remoto/gi, '').trim() || "LATAM";
-  if (loc.length > 30 || loc.toLowerCase().includes("vacante") || loc.toLowerCase().includes("himalayas")) loc = safeMod ? "LATAM / Remoto" : "LATAM";
-  reqs = cleanSyntheticReqs(reqs, Boolean(safeMod));
+  if (!isConfirmedRemote(title, reqs, loc, link)) return null;
+  if (loc.length > 30 || loc.toLowerCase().includes("vacante") || loc.toLowerCase().includes("himalayas")) loc = "LATAM / Remoto";
+  reqs = cleanSyntheticReqs(reqs, true);
   if (/^https?:\/\//i.test(reqs) || !reqs) reqs = `Oportunidad en ${company || 'empresa destacada'}. Revisa los requisitos en el enlace.`;
 
   const safeDate = parseYmdDate(date) || Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");
   const rawCat = cat || detectCategory(title, reqs);
-  const safeCat = safeMod ? rawCat : (rawCat === 'General / Remoto' ? 'General' : rawCat);
-  return [safeDate, title, company, safeMod, loc, reqs, link, detectLanguage(title, link, ""), safeCat];
+  const safeCat = rawCat === 'General / Remoto' ? 'General' : rawCat;
+  return [safeDate, title, company, "Remoto", loc, reqs, link, detectLanguage(title, link, ""), safeCat];
 }
 
 /**

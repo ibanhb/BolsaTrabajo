@@ -70,8 +70,8 @@ function getPromptNiches() {
  */
 function getPromptRules() {
   return [
-    "2. FILTRO ESTRICTO 100% REMOTO: DESCARTA cualquier puesto PRESENCIAL, en oficina, tienda/sucursal, trabajo de campo o HÍBRIDO. Si existe duda razonable de asistencia física o ciudad presencial sin teletrabajo explícito, marca es_remoto_confirmado: false y nivel_confianza: 'baja'.",
-    "3. ETIQUETA 'Remoto': Asigna modalidad: 'Remoto' únicamente cuando la vacante tenga indicios claros de teletrabajo; de lo contrario deja '' y no agregues '/ Remoto' en ubicacion.",
+    "2. FILTRO ESTRICTO 100% REMOTO: Esta bolsa publica ÚNICAMENTE empleos 100% REMOTOS. DESCARTA cualquier puesto presencial, en oficina, sucursal/tienda, trabajo de campo, HÍBRIDO o donde la ubicación sea solo física sin teletrabajo explícito.",
+    "3. CONFIRMACIÓN OBLIGATORIA: Si no hay certeza clara de que es 100% remoto, omite la vacante de tu respuesta o marca es_remoto_confirmado: false y nivel_confianza: 'baja'. Todas las vacantes aprobadas deben llevar modalidad: 'Remoto'.",
     "4. REGIONALIZACIÓN E IDIOMA: Admitir puestos para México/LATAM o Global que acepten LATAM en Español o Inglés (descartar US-only, Europa o idiomas distintos).",
     "5. REQUISITOS ÚTILES: Sintetiza en español herramientas/stack, experiencia requerida, nivel de idioma y sueldo (si aparece), sin inventar datos."
   ].join("\n");
@@ -95,7 +95,7 @@ function getGeminiResponseSchema() {
       type: "OBJECT",
       properties: {
         fecha: { type: "STRING" }, titulo: { type: "STRING" }, empresa: { type: "STRING" },
-        modalidad: { type: "STRING", enum: ["Remoto", ""] }, ubicacion: { type: "STRING" },
+        modalidad: { type: "STRING", enum: ["Remoto"] }, ubicacion: { type: "STRING" },
         requisitos: { type: "STRING" }, enlace: { type: "STRING" },
         idioma: { type: "STRING", enum: ["Español", "Inglés"] }, categoria: { type: "STRING" },
         es_remoto_confirmado: { type: "BOOLEAN" }, nivel_confianza: { type: "STRING", enum: ["alta", "media", "baja"] }
@@ -128,7 +128,10 @@ function parseGeminiResponse(rawResponse) {
     if (!json.candidates || !json.candidates[0] || !json.candidates[0].content) return [];
     const list = JSON.parse(json.candidates[0].content.parts[0].text);
     if (!Array.isArray(list)) return [];
-    return list.filter(item => item && item.es_remoto_confirmado !== false && item.nivel_confianza !== 'baja');
+    return list.filter(item =>
+      item && item.es_remoto_confirmado === true && item.nivel_confianza !== 'baja' &&
+      item.modalidad === 'Remoto' && !isExcludedRole(item.titulo, `${item.requisitos || ''} ${item.ubicacion || ''}`)
+    );
   } catch (e) {
     Logger.log("Error al deserializar la respuesta JSON de Gemini: " + e.message);
     return [];

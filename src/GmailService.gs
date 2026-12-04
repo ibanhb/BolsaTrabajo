@@ -54,13 +54,12 @@ function mapEmailAiJobs(items, fecha, existingLinks, dateMap) {
     const desc = String(item.descripcion || "").trim();
     const loc = String(item.ubicacion || "").trim();
     if (!title || !/^https?:\/\//i.test(link) || existingLinks.has(link)) return;
-    if (isExcludedRole(title, `${desc} ${loc}`)) return;
-    const hasClue = hasRemoteIndications(title, desc, loc) || item.es_remoto_confirmado === true;
-    if (!isRemoteBoardUrl(link) && !hasClue) return;
+    if (isExcludedRole(title, `${desc} ${loc}`) || item.es_remoto_confirmado === false) return;
+    if (!isConfirmedRemote(title, desc, loc, link)) return;
     dateMap.set(link, fecha);
     result.push({
       title, company: String(item.empresa || "").trim(), link, fechaPublicacion: fecha,
-      modalidad: hasClue ? "Remoto" : "", location: loc || (hasClue ? "LATAM / Remoto" : "LATAM"),
+      modalidad: "Remoto", location: loc || "LATAM / Remoto",
       description: desc.substring(0, 1200), idioma: detectLanguage(title, link, desc), source: "Correo / Gmail"
     });
   });
@@ -74,8 +73,8 @@ function extractEmailJobsWithAi(subject, sender, fecha, structuredText, existing
   const apiKey = typeof getGeminiApiKey === "function" ? getGeminiApiKey() : "";
   if (!apiKey || !structuredText || !structuredText.includes("[URL:")) return null;
   const prompt = [
-    "Extrae ÚNICAMENTE vacantes de empleo reales y 100% REMOTAS del siguiente correo.",
-    "Ignora botones UI ('Ver empleos', 'Postularse', logos, privacidad) y DESCARTA todo empleo presencial, híbrido, de oficina o sucursal.",
+    "Extrae ÚNICAMENTE vacantes reales y 100% REMOTAS del correo; incluye el indicio remoto en ubicacion o descripcion.",
+    "Ignora botones UI ('Ver empleos', logos) y DESCARTA todo empleo local, presencial, híbrido o sin confirmación remota.",
     `Asunto: ${subject} | Remitente: ${sender}\nContenido:\n${structuredText}`
   ].join("\n\n");
   const schema = {
@@ -157,8 +156,8 @@ function buildHtmlJobMatch(match, htmlBody, subject, fecha, existingLinks, dateM
 
   dateMap.set(url, fecha);
   return {
-    title: texto, link: url, fechaPublicacion: fecha, modalidad: isRemote ? "Remoto" : "",
-    location: isRemote ? 'LATAM / Remoto' : 'LATAM',
+    title: texto, link: url, fechaPublicacion: fecha, modalidad: "Remoto",
+    location: 'LATAM / Remoto',
     description: snippet.length > 25 ? `Detalle: ${snippet.substring(0, 450)}` : `Oferta vía correo: ${texto}`,
     idioma: detectLanguage(texto, url, snippet), source: "Correo / Gmail"
   };

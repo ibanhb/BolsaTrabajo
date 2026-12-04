@@ -109,8 +109,8 @@ function applyEnrichmentToJob(job, html) {
     ...job,
     title,
     company,
-    modalidad: remoteConfirmed ? 'Remoto' : '',
-    location: (ld && ld.location && !remoteConfirmed) ? ld.location : job.location,
+    modalidad: 'Remoto',
+    location: job.location || 'LATAM / Remoto',
     description: fullDesc.substring(0, 1800)
   };
 }

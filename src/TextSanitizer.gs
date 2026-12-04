@@ -77,10 +77,12 @@ function hasWordMatch(normText, terms) {
 function isPresentialJob(title, text) {
   const full = normalizeText(`${title} ${text || ''}`);
   const markers = [
-    "presencial", "presenciales", "en sitio", "on-site", "onsite", "on site",
-    "en oficina", "trabajo de campo", "en sucursal", "en tienda",
-    "acudir a instalaciones", "hibrido", "hibrida", "hybrid",
-    "no remoto", "not remote", "non-remote", "no es remoto"
+    "presencial", "presenciales", "100% presencial", "esquema presencial", "modalidad presencial",
+    "en sitio", "on-site", "onsite", "on site", "en oficina", "in-office", "in office",
+    "office-based", "office based", "in-person", "in person", "trabajo de campo",
+    "en sucursal", "en tienda", "en planta", "cedis", "oficinas en", "acudir a instalaciones",
+    "disponibilidad para trasladarse", "radicar en", "residencia en",
+    "hibrido", "hibrida", "hybrid", "no remoto", "not remote", "non-remote", "no es remoto"
   ];
   return hasWordMatch(full, markers);
 }
@@ -138,6 +140,19 @@ function hasRemoteIndications(title, description, location) {
   const cleanDesc = stripSyntheticRemoteText(description);
   const cleanLoc = stripSyntheticRemoteText(location);
   return isExplicitlyRemote(`${title || ''} ${cleanDesc} ${cleanLoc}`);
+}
+
+/**
+ * Valida estrictamente que la oferta sea 100% remota (plataforma remota o indicio real sin presencialidad).
+ * @param {string} title - Título de la vacante.
+ * @param {string} description - Descripción o requisitos.
+ * @param {string} location - Ubicación declarada.
+ * @param {string} link - URL de la oferta.
+ * @return {boolean} True únicamente si la modalidad 100% remota está confirmada.
+ */
+function isConfirmedRemote(title, description, location, link) {
+  if (isPresentialJob(title, `${description || ''} ${location || ''}`)) return false;
+  return hasRemoteIndications(title, description, location) || isRemoteBoardUrl(link);
 }
 
 /**
