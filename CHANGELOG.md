@@ -1,0 +1,388 @@
+# 📋 Registro Histórico de Cambios (Changelog)
+
+Todos los cambios notables, decisiones de arquitectura y soluciones técnicas aplicadas a la plataforma de agregación y curaduría de empleo remoto se documentan en este archivo.
+
+El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
+
+---
+
+## [2.6.4] - 2026-12-03
+### 🔐 Migración de `SPREADSHEET_ID` / `SHEET_NAME` a Propiedades del Script y Saneamiento de Rutas
+#### Planeación y Causa Raíz
+Se detectó que el identificador real de Google Sheets (`SPREADSHEET_ID`) y el nombre de la pestaña (`SHEET_NAME`) permanecían declarados en texto plano dentro de [src/Config.gs](src/Config.gs) y compilados en [codigo.gs](codigo.gs), además de enlaces locales absolutos en el historial de cambios.
+
+#### Cambios Implementados
+* **Security:** Eliminadas las constantes hardcodeadas `SPREADSHEET_ID` y `SHEET_NAME` de [src/Config.gs](src/Config.gs); ahora se resuelven en tiempo de ejecución mediante `PropertiesService.getScriptProperties()` en el helper centralizado `getTargetSheet()`.
+* **Changed:** [src/DatabaseService.gs](src/DatabaseService.gs) y [src/WebController.gs](src/WebController.gs) unifican la apertura de la hoja de cálculo llamando a `getTargetSheet()` (con fallback seguro a `SpreadsheetApp.getActiveSpreadsheet()` cuando el script está vinculado).
+* **Changed:** Actualizada la guía de replicación en [README.md](README.md) para configurar `GEMINI_API_KEY`, `SPREADSHEET_ID` y `SHEET_NAME` en *Propiedades del Script*, y convertidos los enlaces de `CHANGELOG.md` a rutas relativas compatibles con GitHub.
+* **Changed:** Versión actualizada a `2.6.4` en [src/Config.gs](src/Config.gs) y recompilado [codigo.gs](codigo.gs).
+
+---
+
+## [2.6.3] - 2026-12-03
+### 🛡️ Restricción de Publicación de Lineamientos Internos y Herramientas Locales
+#### Planeación y Causa Raíz
+Se detectó que los lineamientos internos de desarrollo y las herramientas locales de compilación y pruebas seguían rastreados en el repositorio público y citados en la documentación técnica, aunque no forman parte del runtime necesario en Google Apps Script para quienes replican el proyecto.
+
+#### Cambios Implementados
+* **Removed:** Exclusión y purga del historial Git de los lineamientos internos de desarrollo y herramientas locales de compilación y pruebas (manteniéndose intactos únicamente en el entorno local).
+* **Changed:** Actualización de [.gitignore](.gitignore) para impedir el rastreo de dichos archivos internos y utilidades locales.
+* **Changed:** Limpieza de [README.md](README.md) y `CHANGELOG.md` eliminando referencias a lineamientos y utilidades exclusivas del entorno de desarrollo local.
+* **Changed:** Versión actualizada a `2.6.3` en `src/Config.gs` y compilado [codigo.gs](codigo.gs).
+
+---
+
+## [2.6.2] - 2026-12-03
+### 🔒 Saneamiento del Repositorio Público y Exclusión de Datos/Skills Privados
+#### Planeación y Causa Raíz
+Se detectó que los respaldos `.csv` con vacantes propias y los archivos de habilidades locales (`SKILL.md` / `.agents/`) estaban rastreados en Git y documentados en `README.md`. Para que cualquier replicación del proyecto parta únicamente de los datos propios del usuario final, estos archivos no deben residir en el repositorio remoto.
+
+#### Cambios Implementados
+* **Removed:** Exclusión y purga del historial Git de `*.csv`, `SKILL.md` y `.agents/` (manteniéndose intactos únicamente en el entorno local).
+* **Changed:** Actualización de [.gitignore](.gitignore) añadiendo `*.csv`, `SKILL.md`, `.agents/`, `.env`, `*.pem` y `*.key`.
+* **Changed:** Limpieza de [README.md](README.md) eliminando referencias a los archivos CSV y skills internos, e indicando configurar `SPREADSHEET_ID` y `PALABRAS_CLAVE` con datos propios.
+* **Changed:** Versión actualizada a `2.6.2` en `src/Config.gs` y compilado [codigo.gs](codigo.gs).
+
+---
+
+## [2.6.1] - 2026-12-03
+### ⚡ Optimización de Rendimiento y Prevención de Timeouts (> 283s -> ~15–35s)
+#### Planeación y Causa Raíz
+La ejecución de `importarVacantesDiarias()` superaba los 283 segundos (cerca del límite de 6 min de Google Apps Script) por tres cuellos de botella:
+1. **Caída secuencial en `executeConcurrentRequests` (`FeedsService.gs`):** Si una sola URL entre 30 en `UrlFetchApp.fetchAll()` fallaba por DNS, SSL o timeout, el bloque `catch` reintentaba todas las URLs una por una de forma secuencial (pudiendo acumular ~200+ segundos).
+2. **Deep Fetch sobre sitios con Cloudflare / muros de login (`EnrichmentService.gs`):** Se consultaban páginas HTML de `linkedin.com`, `indeed`, `remoteok`, `jobicy`, `weworkremotely` cuando la descripción tenía `< 700` caracteres, provocando bloqueos y reintentos lentos.
+3. **Llamadas secuenciales a Gemini en `GmailService.gs` y `GeminiService.gs`:** Hasta 15 llamadas secuenciales por hilo de correo + 3 lotes secuenciales de curaduría.
+
+#### Cambios Implementados
+* **Fixed:** `executeConcurrentRequests` en [src/FeedsService.gs](src/FeedsService.gs) ahora ejecuta bloques pequeños de 5 peticiones, permite `allowRetry = false` (fail-fast en enriquecimiento) y limita los reintentos a una ventana máxima de 15 segundos (`retryRequestChunk`).
+* **Changed:** `needsDeepFetch` y `enrichCandidateJobs` en [src/EnrichmentService.gs](src/EnrichmentService.gs) omiten dominios con muros anti-bot/Cloudflare y limitan las descargas HTML a un tope de `MAX_DEEP_FETCH = 8` URLs.
+* **Changed:** [src/GmailService.gs](src/GmailService.gs) prefiltra hilos por palabras clave antes de invocar la IA y limita a máximo 3 llamadas IA por ciclo; [src/GeminiService.gs](src/GeminiService.gs) envía todos los lotes en paralelo con `UrlFetchApp.fetchAll` (`GEMINI_BATCH_SIZE = 15`).
+* **Added:** Telemetría de tiempos por fase (`[1/4] Feeds`, `[2/4] Gmail`, `[3/4] Enriquecimiento`, `[4/4] Gemini + Sheets`) en [src/Main.gs](src/Main.gs).
+* **Added:** Verificación de `needsDeepFetch` (34 validaciones, 100% passing) y compilado [codigo.gs](codigo.gs) `v2.6.1`.
+
+---
+
+## [2.6.0] - 2026-12-03
+### 🧠 Análisis Profundo (Deep Fetch + JSON-LD), Rediseño de Gmail y Lotes Pequeños con Schema Estricto
+#### Planeación y Causa Raíz
+Se identificaron 3 debilidades estructurales en versiones previas que permitían la entrada de vacantes presenciales y obligaban a correcciones manuales:
+1. **Filtro permisivo en fuentes mixtas y recorte de 450 caracteres:** Permitir vacantes sin confirmación remota y cortar las descripciones en 450 caracteres ocultaba la modalidad real ("presencial en oficinas...") que aparecía más abajo en la oferta.
+2. **Ruido por extracción cruda de `<a>` en `GmailService.gs`:** Capturar todos los enlaces HTML de boletines traía botones UI (*"Ver empleo"*, *"Postularse"*), títulos sucios y snippets fragmentados.
+3. **Lotes gigantes en Gemini (60 vacantes/llamada) sin `responseSchema`:** La IA recibía poca información y devolvía análisis superficiales.
+
+#### Cambios Implementados
+* **Added:** Nuevo módulo [src/EnrichmentService.gs](src/EnrichmentService.gs) con descarga paralela (`enrichCandidateJobs`), extracción automática de **`schema.org/JobPosting` (`JSON-LD`)** (confirmando `jobLocationType: TELECOMMUTE`, empresa real, salario y ubicación física) y limpieza HTML completa hasta 1,800 caracteres, descartando ofertas presenciales ocultas antes de llamar a Gemini.
+* **Changed:** Rediseño de [src/GmailService.gs](src/GmailService.gs): agrega `cleanEmailHtmlToText` y `extractEmailJobsWithAi` para que Gemini lea el correo completo estructurado, ignore botones UI/ruido y empareje correctamente empresa, título, enlace y modalidad (con respaldo determinista libre de botones UI).
+* **Changed:** Whitelist estricta en [src/FeedsService.gs](src/FeedsService.gs) y [src/TextSanitizer.gs](src/TextSanitizer.gs) (`isTrustedRemoteSource`): las fuentes mixtas sin confirmación remota se descartan y los feeds pasan hasta 1,800 caracteres limpios de descripción.
+* **Changed:** Análisis profundo en [src/GeminiService.gs](src/GeminiService.gs): lotes pequeños (`GEMINI_BATCH_SIZE = 12`), `responseSchema` OpenAPI estricto y filtrado por `es_remoto_confirmado` + `nivel_confianza` (`alta`/`media`).
+* **Changed:** [src/Main.gs](src/Main.gs) integra `enrichCandidateJobs` antes de `curateJobsWithGemini`; [src/Config.gs](src/Config.gs) añade `MAX_ENRICH_CANDIDATES`, `GEMINI_BATCH_SIZE` y exclusión de oficios físicos no teletrabajables.
+* **Changed:** Actualizado [README.md](README.md) y batería de validación (33 verificaciones automatizadas); compilado [codigo.gs](codigo.gs) `v2.6.0`.
+
+---
+
+## [2.5.7] - 2026-12-01
+### 📅 Corrección Integral de Fechas (Unix Seconds, DD/MM/YYYY, Desfase GMT-6 y Ordenamiento Web)
+#### Planeación y Causa Raíz
+Se detectaron múltiples fallos en el manejo, normalización y filtrado de fechas:
+1. **Desfase de -1 día en cadenas `YYYY-MM-DD`:** `new Date("2026-11-30")` se interpretaba como medianoche UTC; al formatearse a `GMT-6`, retrocedía a `"2026-11-29"`.
+2. **Timestamps Unix en segundos (Arbeitnow / RemoteOK):** Valores numéricos de 10 dígitos (`created_at`, `epoch`) eran tratados como milisegundos, generando fechas de `1970-01-21` y descartando vacantes válidas.
+3. **Formatos regionales `DD/MM/YYYY`:** Celdas en Google Sheets o feeds en español con formato `DD/MM/YYYY` arrojaban `Invalid Date` en `WebController.gs` y `isRecentDate()`, ocultando filas válidas en el portal.
+4. **Falta de normalización al persistir y ordenar:** `DatabaseService.gs` no estandarizaba fechas devueltas por Gemini ni filas históricas, y `WebController.gs` no ordenaba cronológicamente los resultados.
+
+#### Cambios Implementados
+* **Added:** `parseYmdDate(rawDate)` en `src/TextSanitizer.gs` con soporte nativo para objetos `Date`, timestamps Unix en segundos/milisegundos, `YYYY-MM-DD` (sin desfase UTC), `DD/MM/YYYY` / `DD-MM-YYYY` y RFC 822 / ISO-8601 en `GMT-6`.
+* **Fixed:** `isRecentDate` y `normalizeDate` en `src/TextSanitizer.gs` comparan días calendario exactos en `GMT-6` sin deriva horaria.
+* **Changed:** `src/WebController.gs` normaliza cualquier formato de `row[0]` mediante `parseYmdDate` y ordena las tarjetas de la fecha más reciente a la más antigua.
+* **Changed:** `src/DatabaseService.gs` y `src/FeedsService.gs` normalizan fechas con `parseYmdDate` y soportan `job.epoch`.
+* **Added:** Respaldo inicial con Git (`.gitignore` e historial local en rama `main`).
+* **Added:** Pruebas de regresión de fechas (30 validaciones, 100% passing).
+* **Changed:** Versión actualizada a `2.5.7` en `src/Config.gs` y compilado en [codigo.gs](codigo.gs).
+
+---
+
+## [2.5.6] - 2026-12-01
+### 🧹 Limpieza de Textos Sintéticos Heredados ("Oportunidad remota", "General / Remoto") y Aislamiento de Digest Gmail
+#### Planeación y Causa Raíz
+A pesar de la validación condicional por indicios, vacantes presenciales o locales como `"Auxiliar de cafe - La Comer"` seguían mostrando `[Remoto]`, `[LATAM / Remoto]`, `[General / Remoto]` y el texto `"Oportunidad remota para Auxiliar de cafe..."`.
+Se detectaron tres causas en los datos y extractores:
+1. **Auto-contaminación por plantillas sintéticas:** Versiones previas de `DatabaseService.gs` escribieron en Google Sheets la frase `"Oportunidad remota para X en Y..."` cuando faltaba descripción; al leerla, `hasRemoteIndications()` encontraba la palabra `"remota"` de nuestra propia plantilla y reactivaba la etiqueta `[Remoto]`.
+2. **Categoría por defecto engañosa:** `detectCategory()` retornaba `"General / Remoto"`, imprimiendo la palabra `Remoto` en la etiqueta de categoría aun cuando la oferta no era remota.
+3. **Contaminación en resúmenes de correo (Gmail):** El asunto del correo (`"Vacantes remotas"`) y el corte largo hacia la siguiente etiqueta `<a>` contagiaban la marca `"Remoto"` a otras ofertas del mismo correo.
+
+#### Cambios Implementados
+* **Added:** `stripSyntheticRemoteText` y `cleanSyntheticReqs` en `src/TextSanitizer.gs` para ignorar frases autogeneradas heredadas (`"Oportunidad remota para/en..."`, `"Vacante remota en..."`, `"LATAM / Remoto"`, `"General / Remoto"`) al evaluar indicios reales, y sanear dichos textos cuando la oferta no es remota.
+* **Changed:** `detectCategory` en `src/TextSanitizer.gs` ahora usa `"General"` (en vez de `"General / Remoto"`) como categoría base; `WebController.gs` y `DatabaseService.gs` normalizan `"General / Remoto"` -> `"General"` y limpian `"Oportunidad remota"` cuando `!isRemote`.
+* **Fixed:** `src/GmailService.gs` (`extractEmailSnippet` y `buildHtmlJobMatch`) aísla el contexto deteniéndose antes del siguiente enlace `<a ...>` y no utiliza el asunto general del correo digest para marcar como remotas las ofertas individuales de su cuerpo.
+* **Added:** Pruebas de regresión exactas para el caso `"Auxiliar de cafe | La Comer"` y aislamiento de correos digest.
+* **Changed:** Versión actualizada a `2.5.6` en `src/Config.gs` y compilado en [codigo.gs](codigo.gs).
+
+---
+
+## [2.5.5] - 2026-11-30
+### 🏷️ Etiqueta "Remoto" Condicional Basada en Indicios Reales (Español e Inglés)
+#### Planeación y Causa Raíz
+Se identificaron fallas combinadas tanto en la captura de vacantes remotas como en el etiquetado forzado de `"Remoto"`:
+1. **Etiquetado forzado sin indicios (`WebController.gs`, `DatabaseService.gs`, `GeminiService.gs`, `PortalHtml.gs`):** Todas las vacantes —tanto en español como en inglés— recibían forzosamente `modalidad: "Remoto"` y la ubicación genérica `"LATAM / Remoto"`, mostrando la etiqueta azul `Remoto` en el portal incluso cuando la oferta no contenía ningún indicio de trabajo remoto.
+2. **Desincronización y fragilidad de detección (`TextSanitizer.gs`, `GmailService.gs`, `FeedsService.gs`):** Faltaban `isPresentialJob` e `isExplicitlyRemote` en `TextSanitizer.gs`, el corte de snippet HTML en Gmail (`+220` chars) perdía contexto entre etiquetas de tabla, y no se leían las banderas nativas `remote` de GetOnBoard y Arbeitnow.
+
+#### Cambios Implementados
+* **Added:** `hasWordMatch` y `hasRemoteIndications(title, description, location)` en `src/TextSanitizer.gs`, ignorando el valor heredado `'LATAM / Remoto'`, reconociendo puntuación (`(Remoto)`, `[Remote]`) y evitando falsos positivos como `"Azure Virtual Desktop"` o `"Zona de trabajo: Home Office"`.
+* **Changed:** `src/WebController.gs` (`buildPortalRow`) y `src/PortalHtml.gs`: la etiqueta `Remoto` (`badge-mod`) se asigna y renderiza **únicamente** cuando la vacante en español o en inglés tiene indicios reales de ser remota; de lo contrario, se omite el badge y se limpia `"/ Remoto"` de la ubicación.
+* **Changed:** `src/GeminiService.gs`, `src/DatabaseService.gs`, `src/FeedsService.gs` y `src/GmailService.gs`: solo declaran `"Remoto"` cuando hay indicios textuales o banderas explícitas de API (`remote: true`), dejando `""` si no existen indicios, manteniendo el descarte de ofertas presenciales/híbridas y ampliando el snippet HTML de Gmail (`-150` a `+600` chars).
+* **Fixed:** `src/Main.gs` evalúa `isExcludedRole(job.title, job.description)` incluyendo descripción.
+* **Added:** Pruebas multi-módulo verificando Español e Inglés con y sin indicios remotos, `PortalHtml.gs`, `FeedsService.gs`, `GmailService.gs` y `DatabaseService.gs`.
+* **Changed:** Versión actualizada a `2.5.5` en `src/Config.gs` y compilado en [codigo.gs](codigo.gs).
+
+---
+
+## [2.5.3] - 2026-11-26
+### 🚫 Filtro Estricto de Presencialidad y Garantía de Empleo 100% Remoto
+#### Planeación y Causa Raíz
+Se detectó que vacantes presenciales o híbridas en español se mostraban en la plataforma, provenientes principalmente de alertas de correo electrónico (Gmail).
+La investigación identificó 4 factores estructurales:
+1. **Alertas mixtas en Gmail:** Plataformas generalistas (Indeed, OCC, Computrabajo) envían ofertas locales para sucursales, oficinas o tiendas que coincidían con las palabras clave de nicho (ej. Ventas o Atención a Clientes).
+2. **Asignación ciega de ubicación:** `GmailService.gs` forzaba `location: 'LATAM / Remoto'` en todas las vacantes crudas de correo sin verificar su modalidad real.
+3. **Ausencia de instrucción excluyente en Gemini:** El System Prompt de `GeminiService.gs` admitía vacantes por región y nicho, pero no ordenaba descartar vacantes presenciales o híbridas.
+4. **Falta de filtrado en el portal:** `WebController.gs` renderizaba cualquier fila existente en Google Sheets, mostrando tarjetas con badge `Presencial`.
+
+#### Cambios Implementados
+* **Added:** `isPresentialJob(title, text)` e `isExplicitlyRemote(text)` en `src/TextSanitizer.gs` para identificar términos de trabajo físico (`presencial`, `en sitio`, `en oficina`, `en sucursal`, `híbrido`, etc.) y confirmar teletrabajo (`remoto`, `home office`, `teletrabajo`, `desde casa`, etc.).
+* **Fixed:** Enriquecimiento de `isExcludedRole` en `src/TextSanitizer.gs` para descartar automáticamente cualquier vacante que requiera asistencia presencial obligatoria.
+* **Changed:** Ingesta defensiva en `src/GmailService.gs` (`buildHtmlJobMatch` y `extractPlainTextJob`): descarta ofertas de correo que mencionen presencia física y exige mención explícita de teletrabajo para alertas de bolsas generalistas.
+* **Changed:** Regla terminante en `src/GeminiService.gs` (`getPromptRules`): instruye a Gemini a descartar inmediatamente cualquier puesto presencial o híbrido, garantizando que el 100% de las vacantes aprobadas sean de teletrabajo.
+* **Added:** Escudo defensivo en `src/WebController.gs` (`buildPortalRow`): oculta dinámicamente del portal web cualquier vacante histórica que tenga `modalidad: "Presencial"` o `"Híbrido"` o marcadores de presencialidad.
+* **Added:** Modularización de `resolvePortalLanguage` en `src/WebController.gs` asegurando cumplimiento estricto de la regla de < 30 líneas por función.
+* **Fixed:** Validación preventiva en `src/DatabaseService.gs` (`sanitizeJobRow` y `sanitizeExistingRow`) para no persistir filas presenciales.
+* **Added:** 4 nuevas pruebas unitarias (24 pruebas en total, 100% passing).
+* **Changed:** Archivo maestro [codigo.gs](codigo.gs) compilado y actualizado a versión 2.5.3 (57,887 bytes).
+
+---
+
+## [2.5.2] - 2026-11-25
+### ⏱️ Desacoplamiento de Ventanas de Ingesta (7 días) y Visualización Web (15 días)
+#### Planeación y Causa Raíz
+Se requería optimizar el procesamiento diario de vacantes para no malgastar recursos analizando ofertas viejas en los feeds, pero a la vez permitir que los usuarios del portal web consulten las ofertas durante 15 días completos antes de que expiren y se oculten automáticamente.
+
+#### Cambios Implementados
+* **Added:** Parámetros independientes en `src/Config.gs`:
+  - `DIAS_MAXIMOS_FEEDS = 7`: Al revisar feeds RSS/JSON y Gmail, solo se analizan vacantes de hasta 7 días anteriores (`newer_than:7d`).
+  - `DIAS_MAXIMOS_PORTAL = 15`: En el portal web (`WebController.gs`), las ofertas se muestran durante 15 días y, tras cumplirse ese plazo, se ocultan automáticamente.
+* **Fixed:** Fortalecimiento de `isRecentDate` en `src/TextSanitizer.gs` para descartar de inmediato fechas vacías o inválidas.
+* **Added:** Suite de 20 pruebas unitarias.
+* **Changed:** Archivo maestro [codigo.gs](codigo.gs) actualizado a versión 2.5.2 (55,251 bytes).
+
+---
+
+## [2.5.1] - 2026-11-25
+### 🛡️ Reversión de Funciones de Truncado XML y Restauración de Feeds
+#### Planeación y Causa Raíz
+Una modificación experimental (`sanitizeHugeEntities`) que buscaba recortar descripciones largas a 3,000 caracteres rebanó la etiqueta de cierre `]]>` de los bloques `<![CDATA[ ... ]]>`, provocando fallos en Jobicy y Himalayas (`The element type "content:encoded" must be terminated by the matching end-tag`). Además, partió entidades HTML intermedias (`&gt;` transformado en `&g...`) provocando caídas en WeWorkRemotely.
+
+#### Cambios Implementados
+* **Removed:** Eliminación total de `sanitizeHugeEntities` y `limitXmlItems` en `src/TextSanitizer.gs`, preservando la versión robusta y limpia de `sanitizeXml` que purga comentarios dobles (`--`), scripts, estilos y caracteres ilegales sin alterar secciones CDATA ni entidades XML.
+* **Changed:** Archivo maestro [codigo.gs](codigo.gs) actualizado a versión 2.5.1.
+
+---
+
+## [2.5.0] - 2026-11-25
+### 🚀 Pipeline Automatizado de Build/Tests y Desambiguación de Nichos
+#### Planeación y Causa Raíz
+1. **Colisión de Subcadenas y Prioridad de Nichos en `detectCategory`:**
+   - La búsqueda de `"ia "` provocaba que palabras que terminan en "ia" (como *"auditoría"*, *"gerencia"*, *"ingeniería"*) clasificaran falsamente puestos en *"IA y Datos"*.
+   - El título *"Sales Development Representative (SDR)"* era categorizado erróneamente en *"Desarrollo de Software"*.
+   - El puesto *"Asistente Virtual y Data Entry"* coincidía con "data" en *"IA y Datos"*.
+
+#### Cambios Implementados
+* **Fixed:** Refinamiento estricto de `detectCategory` en `src/TextSanitizer.gs`:
+  - Se utilizó frontera de palabra con regex `/(?:^|[^a-z0-9])(?:ia|ai)(?:[^a-z0-9]|$)/` eliminando falsos positivos con palabras como "auditoría".
+  - Se reordenó la evaluación priorizando *Ciberseguridad y Soporte TI* y *Ventas y SDR* sobre *Desarrollo de Software*.
+  - Se garantizó la precedencia de "Data Entry" dentro de *Asistencia Virtual*.
+* **Added:** Validaciones unitarias automatizadas y generación consolidada de [codigo.gs](codigo.gs) con inyección dinámica de versión y verificación con Node.js VM.
+
+---
+
+## [2.4.3] - 2026-11-22
+### 🇧🇪 Filtro Estricto de Idiomas Europeos no Admitidos y Desambiguación de Preposiciones
+#### Planeación y Causa Raíz
+Se detectó una vacante de la empresa belga Engiflex (*"NIS2 IT System Engineer voor Asset Management en Platformsecurity"*) categorizada con la etiqueta `[ 🇪🇸 Español ]`.
+La investigación reveló dos causas:
+1. **Falso positivo por preposición ambigua (`" en "`):** En neerlandés/flamenco (idioma oficial en Flandes/Bélgica), la conjunción `" en "` significa "y" (*Asset Management en Platformsecurity*). El clasificador contenía `" en "` dentro de `hasSpanishTitleMarkers`, provocando que cualquier título en neerlandés con la conjunción "en" fuera erróneamente clasificado como español.
+2. **Aprobación de vacantes en idiomas no objetivos:** Feeds europeos como Arbeitnow incluyen ofertas locales de la Unión Europea (Bélgica, Países Bajos, Alemania) en neerlandés/alemán. La IA de Gemini traducía el resumen al español y aprobaba la vacante asignando "LATAM / Remoto", cuando en realidad son vacantes exclusivas para residentes europeos bajo regulaciones locales (como la directiva NIS2).
+
+#### Cambios Implementados
+* **Added:** Función `isForeignLanguage(title, text)` en `src/TextSanitizer.gs` que detecta vocabulario estructural de idiomas extranjeros no permitidos:
+  - *Neerlandés / Flamenco (Bélgica y Países Bajos):* `voor`, `gezocht`, `vacature`, `medewerker`, `ervaring`, `beheerder`, `ontwikkelaar`, `solliciteer`, etc.
+  - *Alemán:* `für`, `gesucht`, `stellenangebot`, `entwickler`, `mitarbeiter`, etc.
+  - *Francés:* `pour`, `recrute`, `recherche`, `developpeur`, `stagiaire`, etc.
+* **Changed:** En `hasSpanishTitleMarkers()`, se eliminó el token aislado `" en "` y se sustituyó por marcadores contextuales unívocos (`en linea`, `en remoto`, `en espanol`, `especialista`, `experto`, `gerente`), previniendo colisiones con el neerlandés.
+* **Changed:** Ingesta y filtrado preventivo:
+  - `isExcludedRole()` ahora descarta de inmediato cualquier vacante con `isForeignLanguage() == true` antes de pasar por Gemini.
+  - `buildPortalRow()` en `WebController.gs` omite automáticamente del portal web cualquier vacante en idiomas no permitidos.
+  - `sanitizeExistingRow()` en `DatabaseService.gs` descarta estas vacantes durante la depuración de base de datos.
+  - `getPromptRules()` en `GeminiService.gs` instruye expresamente a Gemini a descartar vacantes en neerlandés/flamenco/belga, alemán, francés o portugués.
+* **Changed:** Archivo consolidado `codigo.gs` recompilado y verificado al 100%.
+
+---
+
+## [2.4.2] - 2026-11-22
+### 🚫 Detección de HTML Falso y Eliminación de Scripts Inyectados en Feeds
+#### Planeación y Causa Raíz
+Al procesar `https://bolsadetrabajo.com/rss`, se produjo la siguiente excepción:
+`Caught SAXException: org.xml.sax.SAXParseException; lineNumber: 213; columnNumber: 56; Attribute name "async" associated with an element type "script" must be followed by the ' = ' character.`
+En la especificación HTML5, atributos booleanos como `<script async src="...">` son válidos. Sin embargo, en la gramática estricta de XML (W3C XML 1.0), **todo atributo debe tener obligatoriamente un valor entre comillas** (`async="true"` o `async="async"`). Plataformas CMS o redes de publicidad (como Google AdSense o scripts de analítica) a menudo inyectan etiquetas `<script async>` dentro de la plantilla del feed RSS o devuelven una página HTML en lugar de XML puro, haciendo que el parser SAX colapse de inmediato.
+
+#### Cambios Implementados
+* **Added:** Función de guarda `isHtmlDocument(xml)` en `src/TextSanitizer.gs` que detecta páginas web HTML devueltas por error (`<!doctype html` o `<html`) y las descarta limpiamente sin generar excepciones.
+* **Fixed:** Enriquecimiento de `sanitizeXml` para purgar de raíz etiquetas `<script>`, `<style>` y `<noscript>` completas o huérfanas mediante expresiones regulares antes del análisis XML.
+* **Changed:** Archivo consolidado `codigo.gs` recompilado y validado sintácticamente.
+
+---
+
+## [2.4.1] - 2026-11-22
+### 🛡️ Depuración de Comentarios XML y Caracteres de Control Ilegales en Feeds
+#### Planeación y Causa Raíz
+Al consultar feeds RSS como `https://bolsadetrabajo.com/rss`, el motor SAX de Google Apps Script (`XmlService.parse()`) arrojaba la excepción:
+`Caught SAXException: org.xml.sax.SAXParseException; lineNumber: 221; columnNumber: 7; The string "--" is not permitted within comments.`
+De acuerdo con la especificación W3C XML 1.0 (Sección 2.5), los comentarios XML delimitados por `<!--` y `-->` tienen terminantemente prohibido incluir la secuencia de doble guion (`--`) en su interior. Plataformas como WordPress, plugins de caché (WP Rocket, W3 Total Cache) o generadores de feeds suelen insertar comentarios de depuración con separadores visuales (ej. `<!-- ---------- -->` o `<!-- Cache info -- 12 queries -->`). Al no eliminarse antes del parseo, el parser estricto de Java abortaba el procesamiento del feed completo.
+
+#### Cambios Implementados
+* **Fixed:** En `src/TextSanitizer.gs`, la función `sanitizeXml` ahora purga proactivamente todos los bloques de comentarios XML/HTML mediante `.replace(/<!--[\s\S]*?-->/g, "")`, previniendo excepciones por doble guion o comentarios malformados sin alterar el contenido de las vacantes.
+* **Added:** Eliminación de caracteres de control ASCII ilegales en XML 1.0 (`[\x00-\x08\x0B\x0C\x0E-\x1F]`), evitando caídas por bytes nulos o corrupciones en descripciones de feeds.
+* **Changed:** Archivo maestro `codigo.gs` recompilado y validado sintácticamente al 100%.
+
+---
+
+## [2.4.0] - 2026-11-22
+### 🎯 Motor Heurístico Multi-Capa de Detección de Idioma y Desacoplamiento de Gemini
+#### Planeación y Causa Raíz
+Los usuarios detectaron que ofertas en inglés procedentes de bolsas anglosajonas (ej. Himalayas, Jobicy, RemoteOK, WWR) se mostraban en la pestaña `[ 🇪🇸 En Español ]` con la etiqueta de idioma `🇪🇸 Español`.
+La investigación reveló cuatro fallas estructurales:
+1. **Contaminación por resumen de IA:** Gemini generaba siempre el resumen de requisitos en español. `DatabaseService.gs` evaluaba el idioma combinando `${title} ${reqs}`, provocando que los conectores en español del resumen sesgaran a "Español" a vacantes 100% en inglés.
+2. **Empate por omisión:** En `TextSanitizer.gs`, la evaluación `scoreEs >= scoreEn ? "Español" : "Inglés"` asignaba "Español" cuando una oferta tenía 0 conectores detectados (ej. *"Senior UI & UX Designer"* o *"lemon.io"* arrojaban 0 >= 0 = true).
+3. **Ausencia de priores de dominio:** Portales internacionales exclusivamente en inglés no se aprovechaban como heurística previa.
+4. **Desfase en filas históricas:** Las 381 filas existentes carecían de la columna 8 (`Idioma`) y se evaluaban al vuelo con la función defectuosa.
+
+#### Cambios Implementados
+* **Added:** Clasificador determinista multi-capa en `TextSanitizer.gs` (`detectLanguage(title, link, rawDesc)`):
+  - *Capa 1 (Priores de dominio):* `isEnglishDomain()` identifica fuentes nativas en inglés (`jobicy.com`, `remoteok.com`, `weworkremotely.com`, `nodesk.co`, `himalayas.app`, `remotive.com`, `arbeitnow.com`, `jobs.wordpress.net`, `freelancer.com`, `lemon.io`).
+  - *Capa 2 (Marcadores de título ES):* `hasSpanishTitleMarkers()` detecta términos inequívocamente en español (`desarrollador`, `asistente`, `ejecutivo`, `analista`, `servicio al cliente`, `atencion al cliente`, `ventas`, `facturacion`, `cobranza`, `contable`, `disenador`, etc.).
+  - *Capa 3 (Vocabulario de título EN):* `hasEnglishTitleMarkers()` detecta cargos en inglés (`engineer`, `developer`, `designer`, `manager`, `lead`, `specialist`, `analyst`, `coordinator`, etc.).
+  - *Capa 4 (Densidad de conectores):* Análisis comparativo de stopwords en el texto crudo previo a la IA.
+* **Changed:** Ingesta desacoplada: `FeedsService.gs` y `GmailService.gs` detectan y congelan el idioma en el momento de la extracción cruda (`data.desc`), evitando que la síntesis de Gemini altere la clasificación.
+* **Added:** Escudo defensivo en el frontend (`WebController.gs`): `buildPortalRow` valida y corrige en memoria cualquier inconsistencia en la columna 8 antes de renderizar la tarjeta en el portal.
+* **Added:** Función de migración en lote en `DatabaseService.gs` y `Main.gs`: `reclasificarIdiomasBaseDeDatos()` / `ejecutarReclasificacionDeIdiomas()` actualiza en bloque las 381 filas de Google Sheets en ~2 segundos.
+* **Changed:** Inclusión integral de nichos tecnológicos en `Config.gs` y `GeminiService.gs`: habilitadas palabras clave para desarrollo de software, IA, datos, Cloud, DevOps, ciberseguridad y SDR, limitando `ROLES_EXCLUIDOS` exclusivamente a esquemas fraudulentos o no remunerados.
+
+---
+
+## [2.3.1] - 2026-11-20
+### 🛡️ Preservación Total de Vacantes Existentes y Clasificación Universal
+#### Planeación y Motivación
+Garantizar que ninguna vacante válida preexistente en la base de datos sea eliminada durante la consolidación de columnas. Aquellas vacantes históricas de desarrollo de software, DevOps, cloud y arquitectura de sistemas recibidas previamente por correo se reparan (restaurando la URL y formateando el resumen) y se clasifican activamente dentro del catálogo de nichos para que los usuarios puedan filtrarlas en el portal.
+
+#### Cambios Implementados
+* **Fixed:** `sanitizeExistingRow` en `DatabaseService.gs` ahora preserva el 100% de las vacantes históricas, eliminando cualquier regla de descarte por título y enfocándose en la normalización y auto-reparación de columnas invertidas.
+* **Changed:** Mapeo exhaustivo de categorías en `detectCategory` (`TextSanitizer.gs`) para asignar con precisión nichos como `Desarrollo de Software` y `DevOps y Cloud` a títulos como *Software Engineer, Site Reliability Engineer, Oracle WebLogic, Azure Virtual Desktop, Solutions Architect, React Full-stack*, etc.
+
+---
+
+## [2.2.0] - 2026-11-20
+### 🏗️ Refactorización Modular según Estándares de Ingeniería Senior
+#### Planeación y Motivación
+El archivo monolítico `codigo.gs` superaba las 1,170 líneas, aglutinando configuración, lógica de red, parsers XML/JSON, acceso a Gmail, prompts de IA, persistencia en Google Sheets y plantillas HTML con CSS y JavaScript. Esto dificultaba la depuración, aumentaba el acoplamiento y hacía propensa la introducción de errores por colisión de variables.
+
+#### Cambios Implementados
+* **Added:** Directorio modular `src/` con 9 archivos desacoplados por principio de responsabilidad única (SRP):
+  - `Config.gs`: Constantes, parámetros globales, listas de nichos y lectura segura de credenciales.
+  - `TextSanitizer.gs`: Funciones puras para normalización de texto, saneamiento XML, validación de fechas y detección de idioma.
+  - `FeedsService.gs`: Descargas concurrentes con `UrlFetchApp.fetchAll` y parsers para RSS/Atom y JSON.
+  - `GmailService.gs`: Extracción estructurada desde hilos de correo de la etiqueta de ofertas.
+  - `GeminiService.gs`: Construcción de prompt, llamada HTTP y deserialización segura de Gemini.
+  - `DatabaseService.gs`: Persistencia de 9 columnas, auto-curación de datos, saneamiento y contador atómico.
+  - `WebController.gs`: Controlador HTTP `doGet` y preparación de datos para la vista.
+  - `PortalHtml.gs`: Renderizado de plantilla web con pestañas de idioma y filtros estilo Indeed.
+  - `Main.gs`: Orquestador principal (`importarVacantesDiarias`) y utilidades ejecutables.
+* **Changed:** Todas las funciones fueron refactorizadas para tener **menos de 30 líneas**, utilizar **cláusulas de guarda (guard clauses)** evitando más de 2 niveles de anidación, e incorporar manejo explícito con `try/catch` en operaciones externas.
+* **Changed:** Compilación automática de los módulos hacia el archivo unificado `codigo.gs` para mantener soporte tanto de despliegue modular como de archivo único en Apps Script.
+
+---
+
+## [2.1.0] - 2026-11-20
+### 🌐 Segmentación Bilingüe LATAM y Filtros estilo Indeed
+#### Planeación y Motivación
+Los usuarios hispanohablantes y residentes en América Latina requieren acceder a vacantes en inglés de alcance global (*Worldwide / LATAM accepted* o bilingües) sin que estas se mezclen caóticamente con las ofertas locales 100% en español. Asimismo, se requería una experiencia de filtrado avanzada inspirada en Indeed para filtrar por empresa, nicho y ubicación.
+
+#### Cambios Implementados
+* **Added:** Pestañas interactivas en el frontend web:
+  - `[ 🇪🇸 En Español ]`: Muestra exclusivamente ofertas redactadas en español.
+  - `[ 🌐 In English - Acepta LATAM ]`: Muestra vacantes en inglés abiertas a talento de LATAM/globales con requisitos resumidos en español.
+  - `[ 📋 Todas ]`: Vista global consolidada.
+* **Added:** Filtros combinables estilo Indeed:
+  - Selector desplegable por **Empresa / Quién ofrece la vacante**.
+  - Selector desplegable por **Categoría / Nicho** (8 especialidades de teletrabajo).
+  - Selector desplegable por **Ubicación** (*México, LATAM, Global*).
+  - Buscador reactivo en memoria que filtra en milisegundos sin recargar.
+* **Added:** Extensión de la base de datos de Google Sheets de 7 a **9 columnas**:
+  - Columna 8: `Idioma` (`Español` / `Inglés`).
+  - Columna 9: `Categoría` (`Asistencia Virtual`, `Atención al Cliente`, `Diseño / Multimedia`, `Marketing Digital`, `Ventas`, `Educación`, `Finanzas`, `Traducción`).
+* **Changed:** Ajuste en el prompt de Gemini para admitir vacantes en inglés siempre que no exijan residencia o visa en EE.UU./Europa, exigiendo que el resumen de tareas en español indique el nivel de inglés requerido (*ej. B2 conversacional*).
+
+---
+
+## [2.0.0] - 2026-11-20
+### 🐛 Corrección de Desfase de Columnas en Himalayas y Auto-Curación Defensiva
+#### Planeación y Causa Raíz
+Al procesar boletines de empleo de Himalayas vía correo electrónico, Gemini invirtió las columnas del esquema JSON: colocó la URL en la columna `Requisitos`, el texto `"Himalayas (Correo)"` en la columna `Enlace`, y la frase del asunto del correo en la columna `Ubicación`. Como resultado, las tarjetas mostraban la URL como texto plano y el botón "Postularme" quedaba inoperativo.
+
+#### Cambios Implementados
+* **Fixed:** Implementación de auto-curación defensiva en el backend (`sanitizeJobRow`): si la URL queda en requisitos y el enlace en texto plano, el sistema los intercambia automáticamente antes de guardar en Google Sheets.
+* **Fixed:** Auto-recuperación en el frontend (`buildPortalRow`): si existen filas históricas desfasadas, el renderizador las corrige en memoria asegurando que la tarjeta y el botón de postulación siempre funcionen.
+* **Added:** Función de mantenimiento `cleanCorruptedRows()` / `ejecutarLimpiezaDeDatos()` para depurar filas desfasadas y eliminar vacantes de ingeniería de software/DevOps no deseadas con un solo clic.
+* **Changed:** El extractor de Gmail ahora obtiene fragmentos contextuales que rodean a cada enlace específico en vez de pasar la cabecera completa del correo.
+
+---
+
+## [1.4.0] - 2026-11-19
+### 📬 Ingesta Nativa desde Gmail
+#### Planeación y Motivación
+Aprovechar la integración de Google Workspace para leer alertas de empleo que llegan al correo del usuario desde plataformas como Indeed, LinkedIn o boletines especializados.
+
+#### Cambios Implementados
+* **Added:** Módulo `GmailService` que busca mensajes bajo la etiqueta `ofertas de empleo` de los últimos 15 días (`newer_than:15d`).
+* **Added:** Extractor dual de enlaces: parser HTML para alertas estructuradas y parser de texto plano con generación de enlaces `mailto:` para correos directos de reclutadores.
+
+---
+
+## [1.3.0] - 2026-11-18
+### ⚡ Optimización de Rendimiento y Seguridad
+#### Planeación y Causa Raíz
+La ejecución secuencial de más de 19 peticiones HTTP superaba los 60-90 segundos, rozando el límite de tiempo de ejecución de Apps Script. Además, la clave de API de Gemini se encontraba en texto plano en el código.
+
+#### Cambios Implementados
+* **Changed:** Reemplazo de peticiones secuenciales por descargas paralelas masivas mediante `UrlFetchApp.fetchAll()`, reduciendo el tiempo de descarga en más del 85% (~4-6 segundos).
+* **Security:** Migración de `GEMINI_API_KEY` hacia `PropertiesService.getScriptProperties()` con validación previa defensiva.
+
+---
+
+## [1.2.0] - 2026-11-17
+### 📅 Normalización de Fechas y Paginación Web
+#### Cambios Implementados
+* **Added:** Función `normalizeDate()` compatible con RFC 822 (RSS), ISO-8601 y objetos Date, estandarizando todo a `YYYY-MM-DD` en zona horaria GMT-6.
+* **Added:** Paginación dinámica en cliente (12 tarjetas por página) con navegación `← Anterior` / `Siguiente →` y scroll suave.
+* **Added:** Filtro semántico para los 8 nichos específicos de teletrabajo.
+
+---
+
+## [1.1.0] - 2026-11-16
+### 🛡️ Protección contra Errores SAX en XML
+#### Cambios Implementados
+* **Added:** Función `sanitizeXml()` para resolver entidades HTML no estándar (`&rsquo;`, `&nbsp;`, `&mdash;`) y remover encabezados BOM que causaban caídas con `SAXParseException`.
+* **Changed:** Migración de Arbeitnow de feed RSS a su API REST oficial en JSON (`https://www.arbeitnow.com/api/job-board-api`).
+
+---
+
+## [1.0.0] - 2026-11-15
+### 🚀 Lanzamiento Inicial
+* Creación de la base de datos en Google Sheets.
+* Configuración de ingesta inicial con RSS Feeds y modelo Gemini para extracción estructurada.
+* Despliegue de la primera versión web responsiva incrustada en Google Sites.
