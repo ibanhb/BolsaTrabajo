@@ -68,12 +68,19 @@ function renderPortalHtml(portalData) {
     .badge-cat { background: #fef3c7; color: #92400e; }
     .badge-lang-es { background: var(--badge-es-bg); color: var(--badge-es-text); }
     .badge-lang-en { background: var(--badge-en-bg); color: var(--badge-en-text); }
-    .job-date { font-size: 12px; color: #94a3b8; white-space: nowrap; }
+    .job-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .badge-views { background: #f1f5f9; color: #334155; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .job-date { font-size: 12px; color: #64748b; white-space: nowrap; }
 
     .job-desc { font-size: 14px; color: #334155; line-height: 1.5; margin: 14px 0; }
-    .job-footer { display: flex; justify-content: flex-end; }
+    .job-footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .btn-report { background: #ffffff; border: 1px solid #cbd5e1; color: #475569; padding: 6px 12px; min-height: 32px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.2s; }
+    .btn-report:hover:not(:disabled) { border-color: #f87171; color: #b91c1c; background: #fef2f2; }
+    .btn-report.is-reported, .btn-report:disabled { background: #fef2f2; border-color: #fecaca; color: #991b1b; cursor: default; opacity: 0.9; }
     .btn-apply { background-color: var(--primary); color: #ffffff; text-decoration: none; padding: 9px 18px; border-radius: 8px; font-size: 14px; font-weight: 600; transition: background 0.2s; }
     .btn-apply:hover { background-color: var(--primary-dark); }
+    :where(a, button, select, input):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
     /* Paginador */
     .pagination { display: flex; justify-content: center; align-items: center; gap: 12px; margin: 28px 0 40px 0; }
@@ -83,7 +90,8 @@ function renderPortalHtml(portalData) {
   </style>
 </head>
 <body>
-  <div class="container">
+  <main class="container">
+    <div id="estado-accion" class="visually-hidden" aria-live="polite"></div>
     <!-- PESTAÑAS DE IDIOMA (Español primero; Todas global por defecto) -->
     <div class="tabs-container">
       <button class="tab-btn active" id="tab-todas" onclick="cambiarPestana('Todas')">🌍 Todas - Global (<span id="count-todas">0</span>)</button>
@@ -122,14 +130,30 @@ function renderPortalHtml(portalData) {
       <span id="info-pagina" style="font-size:14px; font-weight:600; color:var(--text-sub);">Página 1</span>
       <button class="btn-page" id="btn-sig" onclick="cambiarPagina(1)">Siguiente →</button>
     </div>
-  </div>
+  </main>
 
   <script>
     const TODAS_VACANTES = ${jsonVacantes};
     const POR_PAGINA = 12;
+    const KEY_VISTAS = 'vacantes_vistas_v1';
+    const KEY_REPORTES = 'vacantes_reportadas_v1';
     let pestanaActual = 'Todas';
     let vacantesFiltradas = [];
     let paginaActual = 1;
+
+    function leerSetStorage(storage, key) {
+      try {
+        const raw = storage.getItem(key);
+        return new Set(raw ? JSON.parse(raw) : []);
+      } catch (e) { return new Set(); }
+    }
+
+    function guardarEnStorage(storage, key, setObj) {
+      try { storage.setItem(key, JSON.stringify(Array.from(setObj))); } catch (e) {}
+    }
+
+    const vistasSesion = leerSetStorage(window.sessionStorage, KEY_VISTAS);
+    const reportesLocales = leerSetStorage(window.localStorage, KEY_REPORTES);
 
     function inicializarContadores() {
       const totalEs = TODAS_VACANTES.filter(v => v.idioma === 'Español').length;
@@ -169,6 +193,39 @@ function renderPortalHtml(portalData) {
       renderizar();
     }
 
+    function registrarVista(globalIdx) {
+      const v = vacantesFiltradas[globalIdx];
+      if (!v || !v.enlace || vistasSesion.has(v.enlace)) return;
+      vistasSesion.add(v.enlace);
+      guardarEnStorage(window.sessionStorage, KEY_VISTAS, vistasSesion);
+      v.vistas = Math.max(0, Number(v.vistas || 0)) + 1;
+      const el = document.getElementById('vistas-count-' + globalIdx);
+      if (el) el.textContent = v.vistas;
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run.registrarVistaVacante(v.enlace);
+      }
+    }
+
+    function reportarVacante(globalIdx) {
+      const v = vacantesFiltradas[globalIdx];
+      if (!v || !v.enlace || v.reportada || reportesLocales.has(v.enlace)) return;
+      v.reportada = true;
+      reportesLocales.add(v.enlace);
+      guardarEnStorage(window.localStorage, KEY_REPORTES, reportesLocales);
+      const btn = document.getElementById('btn-report-' + globalIdx);
+      if (btn) {
+        btn.disabled = true;
+        btn.setAttribute('aria-pressed', 'true');
+        btn.classList.add('is-reported');
+        btn.innerHTML = '<span aria-hidden="true">👎</span> Marcada';
+      }
+      const statusEl = document.getElementById('estado-accion');
+      if (statusEl) statusEl.textContent = 'Vacante marcada como caducada o incorrecta. Dejará de aparecer después de 1 día.';
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run.reportarVacanteCaducada(v.enlace);
+      }
+    }
+
     function renderizar() {
       const total = vacantesFiltradas.length;
       const totalPaginas = Math.ceil(total / POR_PAGINA) || 1;
@@ -188,11 +245,15 @@ function renderPortalHtml(portalData) {
       }
 
       let html = '';
-      lote.forEach(v => {
+      lote.forEach((v, i) => {
+        const globalIdx = inicio + i;
         const badgeMod = v.modalidad ? '<span class="badge badge-mod">' + escapar(v.modalidad) + '</span> ' : '';
         const badgeLang = v.idioma === 'Español'
           ? '<span class="badge badge-lang-es">🇪🇸 Español</span>'
           : (v.idioma === 'Inglés' ? '<span class="badge badge-lang-en">🌐 Inglés (Global)</span>' : '<span class="badge badge-lang-en">🗣️ Otro idioma (Global)</span>');
+        const vistasNum = Math.max(0, Number(v.vistas || 0));
+        const isReported = Boolean(v.reportada || reportesLocales.has(v.enlace));
+        const reportLabel = 'Reportar vacante como incorrecta o caducada: ' + escapar(v.titulo);
 
         html += '<div class="job-card">' +
           '<div class="job-header">' +
@@ -200,11 +261,15 @@ function renderPortalHtml(portalData) {
               '<h3 class="job-title">' + escapar(v.titulo) + '</h3>' +
               '<p class="job-company">' + escapar(v.empresa) + ' • ' + badgeMod + '<span class="badge badge-loc">' + escapar(v.ubicacion) + '</span> ' + badgeLang + (v.categoria ? ' <span class="badge badge-cat">' + escapar(v.categoria) + '</span>' : '') + '</p>' +
             '</div>' +
-            '<span class="job-date">' + escapar(v.fecha) + '</span>' +
+            '<div class="job-meta">' +
+              '<span class="badge-views" title="Vistas de la vacante"><span aria-hidden="true">👁️</span> <span id="vistas-count-' + globalIdx + '">' + vistasNum + '</span></span>' +
+              '<span class="job-date">' + escapar(v.fecha) + '</span>' +
+            '</div>' +
           '</div>' +
           '<p class="job-desc">' + escapar(v.requisitos) + '</p>' +
           '<div class="job-footer">' +
-            '<a href="' + v.enlace + '" target="_blank" rel="noopener noreferrer" class="btn-apply">Postularme ↗</a>' +
+            '<button type="button" class="btn-report' + (isReported ? ' is-reported' : '') + '" id="btn-report-' + globalIdx + '" aria-pressed="' + (isReported ? 'true' : 'false') + '" aria-label="' + reportLabel + '" onclick="reportarVacante(' + globalIdx + ')"' + (isReported ? ' disabled' : '') + '><span aria-hidden="true">👎</span> ' + (isReported ? 'Marcada' : 'Reportar') + '</button>' +
+            '<a href="' + v.enlace + '" target="_blank" rel="noopener noreferrer" class="btn-apply" onclick="registrarVista(' + globalIdx + ')">Ver Vacante ↗</a>' +
           '</div>' +
         '</div>';
       });

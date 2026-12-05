@@ -2,9 +2,10 @@
 // MÓDULO: CONFIGURACIÓN GENERAL DEL SISTEMA (Config.gs)
 // ========================================================
 
-const VERSION_SISTEMA = "2.7.3";
+const VERSION_SISTEMA = "2.8.0";
 const DIAS_MAXIMOS_FEEDS = 7; // Ingesta de feeds y Gmail: analiza solo vacantes de los últimos 7 días
 const DIAS_MAXIMOS_PORTAL = 15; // Portal Web: muestra ofertas de hasta 15 días y luego se ocultan
+const HORAS_EXPIRACION_REPORTE = 24; // Horas antes de ocultar del portal una vacante marcada con pulgar abajo
 const DIAS_MAXIMOS = DIAS_MAXIMOS_PORTAL; // Compatibilidad retroactiva
 const MAX_ENRICH_CANDIDATES = 75; // Máximo de vacantes candidatas priorizadas para curaduría
 const MAX_DEEP_FETCH = 12; // Tope de URLs a inspeccionar vía Deep Fetch HTML

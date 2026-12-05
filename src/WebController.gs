@@ -36,28 +36,37 @@ function buildPortalRow(row) {
   const rawLoc = String(row[4] || '').trim();
   const link = String(row[6] || '').trim();
   if (!title || isExcludedRole(title, row[5], rawLoc, link)) return null;
-  if (mod.includes("presencial") || mod.includes("hibrid")) return null;
+  if (mod.includes("presencial") || mod.includes("hibrid") || isReportExpired(row[10])) return null;
 
   const dateStr = parseYmdDate(row[0]);
-  if (!isRecentDate(dateStr, DIAS_MAXIMOS_PORTAL)) return null;
-
-  if (!isConfirmedRemote(title, row[5], rawLoc, link)) return null;
+  if (!isRecentDate(dateStr, DIAS_MAXIMOS_PORTAL) || !isConfirmedRemote(title, row[5], rawLoc, link)) return null;
 
   const lang = resolvePortalLanguage(title, link, row[7]);
   const rawCat = String(row[8] || detectCategory(title, row[5])).trim();
-  const cleanLoc = stripSyntheticRemoteText(rawLoc) || 'Global / Remoto';
-
   return {
-    fecha: dateStr,
-    titulo: title,
-    empresa: String(row[2] || 'Empresa').trim(),
-    modalidad: "Remoto",
-    ubicacion: cleanLoc,
-    requisitos: cleanSyntheticReqs(row[5], true),
-    enlace: link,
-    idioma: lang,
-    categoria: rawCat === 'General / Remoto' ? 'General' : rawCat
+    fecha: dateStr, titulo: title, empresa: String(row[2] || 'Empresa').trim(),
+    modalidad: "Remoto", ubicacion: stripSyntheticRemoteText(rawLoc) || 'Global / Remoto',
+    requisitos: cleanSyntheticReqs(row[5], true), enlace: link, idioma: lang,
+    categoria: rawCat === 'General / Remoto' ? 'General' : rawCat,
+    vistas: Math.max(0, parseInt(row[9] || 0, 10) || 0),
+    reportada: Boolean(row[10] && String(row[10]).trim())
   };
+}
+
+/**
+ * Incrementa en Google Sheets el contador de vistas/aperturas de una vacante.
+ */
+function registrarVistaVacante(enlace) {
+  if (!enlace) return { ok: false };
+  return updateJobMetric(String(enlace).trim(), 'view');
+}
+
+/**
+ * Registra el reporte único (pulgar abajo) de una vacante para ocultarla tras 1 día.
+ */
+function reportarVacanteCaducada(enlace) {
+  if (!enlace) return { ok: false };
+  return updateJobMetric(String(enlace).trim(), 'report');
 }
 
 /**

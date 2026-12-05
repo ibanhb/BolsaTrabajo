@@ -27,6 +27,7 @@ function saveCuratedJobs(curatedJobs, dateMap) {
   if (!curatedJobs || curatedJobs.length === 0) return 0;
   const sheet = getTargetSheet();
   if (!sheet) return 0;
+  ensureTrackingHeaders(sheet);
   const today = Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");
   const rows = [];
 
@@ -37,7 +38,7 @@ function saveCuratedJobs(curatedJobs, dateMap) {
 
   if (rows.length === 0) return 0;
   const startRow = sheet.getLastRow() + 1;
-  sheet.getRange(startRow, 1, rows.length, 9).setValues(rows);
+  sheet.getRange(startRow, 1, rows.length, 11).setValues(rows);
   Logger.log(`Se insertaron ${rows.length} nuevas vacantes en la hoja.`);
   return rows.length;
 }
@@ -80,39 +81,37 @@ function sanitizeJobRow(job, dateMap, today) {
   const date = parseYmdDate(dateMap.get(link) || job.fecha) || today;
   const lang = job.idioma || detectLanguage(title, link, "");
   const rawCat = job.categoria || detectCategory(title, reqs);
-  return [date, title, company, mod, loc, reqs, link, lang, rawCat];
+  return [date, title, company, mod, loc, reqs, link, lang, rawCat, 0, ""];
 }
 
 /**
  * Normaliza y depura filas históricas: conserva únicamente vacantes 100% remotas globales.
  */
 function sanitizeExistingRow(row) {
-  let [date, title, company, mod, loc, reqs, link, lang, cat] = row;
+  let [date, title, company, mod, loc, reqs, link, lang, cat, vistas, reportDate] = row;
   title = String(title || '').trim();
   company = String(company || '').trim();
   link = String(link || '').trim();
   reqs = String(reqs || '').trim();
   loc = String(loc || 'Global / Remoto').trim();
-
   if (!title && !link) return null;
   const modNorm = normalizeText(mod || "");
   if (modNorm.includes("presencial") || modNorm.includes("hibrid") || isExcludedRole(title, reqs, loc, link)) return null;
-
   if (!/^https?:\/\//i.test(link) && /^https?:\/\//i.test(reqs)) {
     link = reqs;
     reqs = `Oportunidad para ${title} en ${company || 'empresa destacada'}. Consulta los detalles en el enlace oficial.`;
     loc = "Global / Remoto";
   }
-
   if (!isConfirmedRemote(title, reqs, loc, link)) return null;
   if (loc.length > 30 || loc.toLowerCase().includes("vacante") || loc.toLowerCase().includes("himalayas")) loc = "Global / Remoto";
   reqs = cleanSyntheticReqs(reqs, true);
   if (/^https?:\/\//i.test(reqs) || !reqs) reqs = `Oportunidad en ${company || 'empresa destacada'}. Revisa los requisitos en el enlace.`;
-
   const safeDate = parseYmdDate(date) || Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");
+  if (isReportExpired(reportDate) && !isRecentDate(safeDate, DIAS_MAXIMOS_FEEDS)) return null;
   const rawCat = cat || detectCategory(title, reqs);
   const safeCat = rawCat === 'General / Remoto' ? 'General' : rawCat;
-  return [safeDate, title, company, "Remoto", loc, reqs, link, detectLanguage(title, link, ""), safeCat];
+  const safeReport = reportDate instanceof Date ? reportDate.toISOString() : String(reportDate || '').trim();
+  return [safeDate, title, company, "Remoto", loc, reqs, link, detectLanguage(title, link, ""), safeCat, Math.max(0, parseInt(vistas || 0, 10) || 0), safeReport];
 }
 
 /**
@@ -122,18 +121,70 @@ function cleanCorruptedRows() {
   const sheet = getTargetSheet();
   const lastRow = sheet ? sheet.getLastRow() : 0;
   if (lastRow <= 1) return;
+  ensureTrackingHeaders(sheet);
 
-  const data = sheet.getRange(2, 1, lastRow - 1, Math.max(sheet.getLastColumn(), 9)).getValues();
+  const data = sheet.getRange(2, 1, lastRow - 1, Math.max(sheet.getLastColumn(), 11)).getValues();
   const cleanRows = [];
-
   data.forEach(row => {
     const sanitized = sanitizeExistingRow(row);
     if (sanitized) cleanRows.push(sanitized);
   });
 
-  sheet.getRange(2, 1, lastRow - 1, 9).clearContent();
-  if (cleanRows.length > 0) sheet.getRange(2, 1, cleanRows.length, 9).setValues(cleanRows);
+  sheet.getRange(2, 1, lastRow - 1, Math.max(sheet.getLastColumn(), 11)).clearContent();
+  if (cleanRows.length > 0) sheet.getRange(2, 1, cleanRows.length, 11).setValues(cleanRows);
   Logger.log(`Consolidación terminada: ${cleanRows.length} vacantes preservadas y sincronizadas.`);
+}
+
+/**
+ * Asegura los encabezados Vistas (J1) y Fecha Reporte (K1) si aún no existen.
+ */
+function ensureTrackingHeaders(sheet) {
+  if (!sheet) return;
+  const headers = sheet.getRange(1, 10, 1, 2).getValues()[0];
+  if (!String(headers[0] || '').trim()) sheet.getRange(1, 10).setValue('Vistas');
+  if (!String(headers[1] || '').trim()) sheet.getRange(1, 11).setValue('Fecha Reporte');
+}
+
+/**
+ * Localiza el número de fila (base 1) de una vacante por su URL en columna G.
+ */
+function findJobRowByLink(sheet, link) {
+  const lastRow = sheet ? sheet.getLastRow() : 0;
+  if (lastRow <= 1 || !link) return -1;
+  const urls = sheet.getRange(2, 7, lastRow - 1, 1).getValues();
+  for (let i = 0; i < urls.length; i++) {
+    if (String(urls[i][0] || '').trim() === link) return i + 2;
+  }
+  return -1;
+}
+
+/**
+ * Actualiza de forma atómica el contador de vistas o el marcador de reporte único en Sheets.
+ */
+function updateJobMetric(link, mode) {
+  const lock = typeof LockService !== 'undefined' ? LockService.getScriptLock() : null;
+  if (lock && !lock.tryLock(4000)) return { ok: false };
+  try {
+    const sheet = getTargetSheet();
+    const rowNum = findJobRowByLink(sheet, link);
+    if (rowNum < 2) return { ok: false };
+    ensureTrackingHeaders(sheet);
+    if (mode === 'view') {
+      const nextViews = Math.max(0, parseInt(sheet.getRange(rowNum, 10).getValue() || 0, 10) || 0) + 1;
+      sheet.getRange(rowNum, 10).setValue(nextViews);
+      return { ok: true, vistas: nextViews };
+    }
+    const existingReport = String(sheet.getRange(rowNum, 11).getValue() || '').trim();
+    if (existingReport) return { ok: true, alreadyReported: true, fechaReporte: existingReport };
+    const nowIso = new Date().toISOString();
+    sheet.getRange(rowNum, 11).setValue(nowIso);
+    return { ok: true, alreadyReported: false, fechaReporte: nowIso };
+  } catch (e) {
+    Logger.log(`Aviso al actualizar métrica (${mode}): ${e.message}`);
+    return { ok: false };
+  } finally {
+    if (lock) lock.releaseLock();
+  }
 }
 
 /**

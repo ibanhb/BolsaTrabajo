@@ -6,6 +6,21 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [2.8.0] - 2026-12-05
+### 👁️ Contador de Vistas por Vacante y Marcador de Reporte (Pulgar Abajo / Expiración 24h)
+#### Planeación y Causa Raíz
+Se requería medir la tracción de cada vacante individualmente mostrando su número de vistas junto a la fecha y permitir a los visitantes reportar con un solo clic (`👎`) ofertas incorrectas o caducadas para ocultarlas automáticamente después de 1 día, evitando además que la ingesta diaria vuelva a importar una oferta reportada mientras siga en la ventana de 7 días.
+
+#### Cambios Implementados
+* **Added:** Columnas `Vistas` (Columna J) y `Fecha Reporte` (Columna K) con encabezados automáticos (`ensureTrackingHeaders`) y preservación retroactiva en [src/DatabaseService.gs](src/DatabaseService.gs).
+* **Added:** `isReportExpired` en [src/TextSanitizer.gs](src/TextSanitizer.gs) (usando `HORAS_EXPIRACION_REPORTE = 24` en [src/Config.gs](src/Config.gs)) para ocultar automáticamente del portal web toda vacante cuyo reporte cumpla 1 día (24h).
+* **Added:** `findJobRowByLink` y `updateJobMetric` con `LockService` en [src/DatabaseService.gs](src/DatabaseService.gs), expuestos mediante `registrarVistaVacante` y `reportarVacanteCaducada` en [src/WebController.gs](src/WebController.gs), garantizando bloqueo de reporte único tanto en servidor como en navegador.
+* **Changed:** [src/PortalHtml.gs](src/PortalHtml.gs) muestra el badge `👁️` junto a la fecha, añade el botón accesible único `👎 Reportar` (deshabilitado tras marcarse o si ya fue reportada) y actualiza el botón principal a **`Ver Vacante ↗`**.
+* **Removed:** Eliminado el archivo monolítico `codigo.gs`; el proyecto opera únicamente con los módulos desacoplados en `src/`.
+* **Changed:** Versión actualizada a `2.8.0` en [src/Config.gs](src/Config.gs).
+
+---
+
 ## [2.7.3] - 2026-12-04
 ### 🛡️ Retiro de Himalayas RSS y Purga Automática de Ofertas `United States only`
 #### Planeación y Causa Raíz
@@ -18,7 +33,7 @@ Se confirmó mediante capturas reales (*Senior Statutory Reporting Accountant �
 * **Changed:** Aumentado `MAX_ENRICH_CANDIDATES` a `75` en [src/Config.gs](src/Config.gs) y el límite de lectura por feed a `100` en [src/FeedsService.gs](src/FeedsService.gs); marcado `RemoteOK` sin país como `worldwideConfirmed`.
 * **Changed:** `isExcludedRole(title, text, location, link)` en [src/TextSanitizer.gs](src/TextSanitizer.gs) (propagado a [src/WebController.gs](src/WebController.gs), [src/DatabaseService.gs](src/DatabaseService.gs), [src/EnrichmentService.gs](src/EnrichmentService.gs), [src/GeminiService.gs](src/GeminiService.gs), [src/GmailService.gs](src/GmailService.gs) y [src/Main.gs](src/Main.gs)) bloquea de inmediato cualquier URL de `himalayas.app` sin confirmación explícita de alcance mundial, ocultando al instante las filas previas del portal web y purificándolas con `ejecutarLimpiezaDeDatos()`.
 * **Changed:** [src/GeminiService.gs](src/GeminiService.gs) registra códigos HTTP de error si algún lote falla.
-* **Changed:** Versión actualizada a `2.7.3` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.7.3` en [src/Config.gs](src/Config.gs) y compilado `codigo.gs`.
 
 ---
 
@@ -34,7 +49,7 @@ Al ampliar `getPromptNiches()` en [src/GeminiService.gs](src/GeminiService.gs) c
 * **Refactored:** `PROMPT_NICHES_LIST` y `getPromptNiches()` en [src/GeminiService.gs](src/GeminiService.gs) eliminando duplicados bilingües y respetando el límite < 30 líneas por función.
 * **Changed:** `PALABRAS_CLAVE` en [src/Config.gs](src/Config.gs) ampliado con palabras clave específicas para los 18 nichos permitidos.
 * **Changed:** `CATEGORY_RULES` y `detectCategory` en [src/TextSanitizer.gs](src/TextSanitizer.gs) actualizados de forma tabular para clasificar los 18 nichos manteniendo prioridad exacta en categorías previas.
-* **Changed:** Versión actualizada a `2.7.2` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.7.2` en [src/Config.gs](src/Config.gs) y compilado `codigo.gs`.
 
 ---
 
@@ -51,7 +66,7 @@ Se identificó por qué aparecían vacantes `"United States only"` (como *Integr
 * **Changed:** [src/EnrichmentService.gs](src/EnrichmentService.gs) conserva `<header>` al limpiar HTML (captura `United States only`), inspecciona `himalayas.app` o vacantes sin confirmación mundial y aumenta `MAX_DEEP_FETCH` a `12`.
 * **Changed:** [src/Config.gs](src/Config.gs) amplía `MAX_ENRICH_CANDIDATES` a `60`, Remotive a `limit=100` e incorpora categorías técnicas de WeWorkRemotely; [src/Main.gs](src/Main.gs) agrega `prioritizeCandidates` para priorizar Español y fuentes `Worldwide` confirmadas.
 * **Changed:** `isRestrictedLocation` e `isRestrictedRegion` en [src/TextSanitizer.gs](src/TextSanitizer.gs) bloquean `united states only`, códigos ISO combinados (`GB`, `US, CA`) y evitan falsos positivos en descripciones globales sin restricción de país.
-* **Changed:** Versión actualizada a `2.7.1` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.7.1` en [src/Config.gs](src/Config.gs) y compilado `codigo.gs`.
 
 ---
 
@@ -68,7 +83,7 @@ Se redefinió el criterio del portal para evitar cualquier regionalización cerr
 * **Changed:** [src/WebController.gs](src/WebController.gs) (`resolvePortalLanguage`, `buildPortalRow`, `getPortalData`) acepta `Español`, `Inglés` y `Otro`, oculta toda vacante con restricción de país/región y ordena mostrando Español primero.
 * **Changed:** [src/PortalHtml.gs](src/PortalHtml.gs) activa por defecto la vista global ordenada (`Todas - Global`), mantiene pestañas `En Español` e `Inglés / Otros idiomas` y retira el filtro de países locales.
 * **Changed:** [src/GeminiService.gs](src/GeminiService.gs), [src/FeedsService.gs](src/FeedsService.gs), [src/GmailService.gs](src/GmailService.gs), [src/EnrichmentService.gs](src/EnrichmentService.gs) y [src/DatabaseService.gs](src/DatabaseService.gs) normalizan a `Global / Remoto` y exigen alcance mundial sin restricción de país.
-* **Changed:** Versión actualizada a `2.7.0` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.7.0` en [src/Config.gs](src/Config.gs) y compilado `codigo.gs`.
 
 ---
 
@@ -84,7 +99,7 @@ Se identificaron casos reales en producción donde vacantes brasileñas y filipi
 * **Added:** `hasFilipinoMarkers` y ampliación léxica de `hasPortugueseMarkers` (`infraestrutura`, `executivo`, `de contas`, `pleno`, `vendas`, `suporte`, `projetos`, `de dados`, `home office sp/rj`, etc.) en [src/TextSanitizer.gs](src/TextSanitizer.gs).
 * **Changed:** `isRestrictedLocation` e `isRestrictedRegion` en [src/TextSanitizer.gs](src/TextSanitizer.gs) ahora aplican coincidencia directa de países/ciudades en el título sin depender de delimitadores, reconocen separadores `/` y códigos `SP`/`RJ`/`PH`, y bloquean ofertas restringidas a Filipinas/Manila/Cebu/PH.
 * **Changed:** Endurecida la regla de [src/GeminiService.gs](src/GeminiService.gs) para impedir traducir vacantes de Brasil, Portugal o Filipinas.
-* **Changed:** Versión actualizada a `2.6.7` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.6.7` en [src/Config.gs](src/Config.gs) y compilado `codigo.gs`.
 
 ---
 
@@ -101,7 +116,7 @@ Se detectó que reaparecieron vacantes en portugués y ofertas regionalizadas fu
 * **Added:** `isRestrictedLocation` e `isRestrictedRegion` en [src/TextSanitizer.gs](src/TextSanitizer.gs), integradas en `isExcludedRole(title, text, location)` para bloquear ofertas restringidas a UK, Brasil, US-only, Europa/EMEA, Canadá y Australia.
 * **Changed:** [src/EnrichmentService.gs](src/EnrichmentService.gs) extrae `applicantLocationRequirements` de `JSON-LD JobPosting` y descarta restricciones no-LATAM.
 * **Changed:** [src/WebController.gs](src/WebController.gs), [src/DatabaseService.gs](src/DatabaseService.gs), [src/FeedsService.gs](src/FeedsService.gs), [src/GmailService.gs](src/GmailService.gs), [src/GeminiService.gs](src/GeminiService.gs) y [src/Main.gs](src/Main.gs) aplican `isExcludedRole(..., location)` en cada fase y refuerzan la instrucción en Gemini para excluir explícitamente Brasil/Portugués y Reino Unido.
-* **Changed:** Versión actualizada a `2.6.6` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.6.6` en [src/Config.gs](src/Config.gs) y compilado `codigo.gs`.
 
 ---
 
@@ -118,20 +133,20 @@ Se detectó que seguían apareciendo vacantes locales en el portal web debido a 
 * **Changed:** [src/WebController.gs](src/WebController.gs) (`buildPortalRow`) oculta automáticamente (`return null`) toda fila histórica o actual que no pase `isConfirmedRemote()`, mostrando únicamente vacantes `Remoto` confirmadas.
 * **Changed:** [src/DatabaseService.gs](src/DatabaseService.gs) (`normalizeModality` y `sanitizeExistingRow`) rechaza cualquier vacante sin confirmación remota y permite purgar filas locales existentes mediante `ejecutarLimpiezaDeDatos()`.
 * **Changed:** [src/GeminiService.gs](src/GeminiService.gs), [src/FeedsService.gs](src/FeedsService.gs), [src/GmailService.gs](src/GmailService.gs) y [src/EnrichmentService.gs](src/EnrichmentService.gs) restringen el pipeline a `modalidad: "Remoto"`, descartan `remote_local` en GetOnBoard y validan indicios reales en respuestas IA de Gmail.
-* **Changed:** Versión actualizada a `2.6.5` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.6.5` en [src/Config.gs](src/Config.gs) y compilado `codigo.gs`.
 
 ---
 
 ## [2.6.4] - 2026-12-03
 ### 🔐 Migración de `SPREADSHEET_ID` / `SHEET_NAME` a Propiedades del Script y Saneamiento de Rutas
 #### Planeación y Causa Raíz
-Se detectó que el identificador real de Google Sheets (`SPREADSHEET_ID`) y el nombre de la pestaña (`SHEET_NAME`) permanecían declarados en texto plano dentro de [src/Config.gs](src/Config.gs) y compilados en [codigo.gs](codigo.gs), además de enlaces locales absolutos en el historial de cambios.
+Se detectó que el identificador real de Google Sheets (`SPREADSHEET_ID`) y el nombre de la pestaña (`SHEET_NAME`) permanecían declarados en texto plano dentro de [src/Config.gs](src/Config.gs) y compilados en `codigo.gs`, además de enlaces locales absolutos en el historial de cambios.
 
 #### Cambios Implementados
 * **Security:** Eliminadas las constantes hardcodeadas `SPREADSHEET_ID` y `SHEET_NAME` de [src/Config.gs](src/Config.gs); ahora se resuelven en tiempo de ejecución mediante `PropertiesService.getScriptProperties()` en el helper centralizado `getTargetSheet()`.
 * **Changed:** [src/DatabaseService.gs](src/DatabaseService.gs) y [src/WebController.gs](src/WebController.gs) unifican la apertura de la hoja de cálculo llamando a `getTargetSheet()` (con fallback seguro a `SpreadsheetApp.getActiveSpreadsheet()` cuando el script está vinculado).
 * **Changed:** Actualizada la guía de replicación en [README.md](README.md) para configurar `GEMINI_API_KEY`, `SPREADSHEET_ID` y `SHEET_NAME` en *Propiedades del Script*, y convertidos los enlaces de `CHANGELOG.md` a rutas relativas compatibles con GitHub.
-* **Changed:** Versión actualizada a `2.6.4` en [src/Config.gs](src/Config.gs) y recompilado [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.6.4` en [src/Config.gs](src/Config.gs) y recompilado `codigo.gs`.
 
 ---
 
@@ -144,7 +159,7 @@ Se detectó que los lineamientos internos de desarrollo y las herramientas local
 * **Removed:** Exclusión y purga del historial Git de los lineamientos internos de desarrollo y herramientas locales de compilación y pruebas (manteniéndose intactos únicamente en el entorno local).
 * **Changed:** Actualización de [.gitignore](.gitignore) para impedir el rastreo de dichos archivos internos y utilidades locales.
 * **Changed:** Limpieza de [README.md](README.md) y `CHANGELOG.md` eliminando referencias a lineamientos y utilidades exclusivas del entorno de desarrollo local.
-* **Changed:** Versión actualizada a `2.6.3` en `src/Config.gs` y compilado [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.6.3` en `src/Config.gs` y compilado `codigo.gs`.
 
 ---
 
@@ -157,7 +172,7 @@ Se detectó que los respaldos `.csv` con vacantes propias y los archivos de habi
 * **Removed:** Exclusión y purga del historial Git de `*.csv`, `SKILL.md` y `.agents/` (manteniéndose intactos únicamente en el entorno local).
 * **Changed:** Actualización de [.gitignore](.gitignore) añadiendo `*.csv`, `SKILL.md`, `.agents/`, `.env`, `*.pem` y `*.key`.
 * **Changed:** Limpieza de [README.md](README.md) eliminando referencias a los archivos CSV y skills internos, e indicando configurar `SPREADSHEET_ID` y `PALABRAS_CLAVE` con datos propios.
-* **Changed:** Versión actualizada a `2.6.2` en `src/Config.gs` y compilado [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.6.2` en `src/Config.gs` y compilado `codigo.gs`.
 
 ---
 
@@ -174,7 +189,7 @@ La ejecución de `importarVacantesDiarias()` superaba los 283 segundos (cerca de
 * **Changed:** `needsDeepFetch` y `enrichCandidateJobs` en [src/EnrichmentService.gs](src/EnrichmentService.gs) omiten dominios con muros anti-bot/Cloudflare y limitan las descargas HTML a un tope de `MAX_DEEP_FETCH = 8` URLs.
 * **Changed:** [src/GmailService.gs](src/GmailService.gs) prefiltra hilos por palabras clave antes de invocar la IA y limita a máximo 3 llamadas IA por ciclo; [src/GeminiService.gs](src/GeminiService.gs) envía todos los lotes en paralelo con `UrlFetchApp.fetchAll` (`GEMINI_BATCH_SIZE = 15`).
 * **Added:** Telemetría de tiempos por fase (`[1/4] Feeds`, `[2/4] Gmail`, `[3/4] Enriquecimiento`, `[4/4] Gemini + Sheets`) en [src/Main.gs](src/Main.gs).
-* **Added:** Verificación de `needsDeepFetch` (34 validaciones, 100% passing) y compilado [codigo.gs](codigo.gs) `v2.6.1`.
+* **Added:** Verificación de `needsDeepFetch` (34 validaciones, 100% passing) y compilado `codigo.gs` `v2.6.1`.
 
 ---
 
@@ -192,7 +207,7 @@ Se identificaron 3 debilidades estructurales en versiones previas que permitían
 * **Changed:** Whitelist estricta en [src/FeedsService.gs](src/FeedsService.gs) y [src/TextSanitizer.gs](src/TextSanitizer.gs) (`isTrustedRemoteSource`): las fuentes mixtas sin confirmación remota se descartan y los feeds pasan hasta 1,800 caracteres limpios de descripción.
 * **Changed:** Análisis profundo en [src/GeminiService.gs](src/GeminiService.gs): lotes pequeños (`GEMINI_BATCH_SIZE = 12`), `responseSchema` OpenAPI estricto y filtrado por `es_remoto_confirmado` + `nivel_confianza` (`alta`/`media`).
 * **Changed:** [src/Main.gs](src/Main.gs) integra `enrichCandidateJobs` antes de `curateJobsWithGemini`; [src/Config.gs](src/Config.gs) añade `MAX_ENRICH_CANDIDATES`, `GEMINI_BATCH_SIZE` y exclusión de oficios físicos no teletrabajables.
-* **Changed:** Actualizado [README.md](README.md) y batería de validación (33 verificaciones automatizadas); compilado [codigo.gs](codigo.gs) `v2.6.0`.
+* **Changed:** Actualizado [README.md](README.md) y batería de validación (33 verificaciones automatizadas); compilado `codigo.gs` `v2.6.0`.
 
 ---
 
@@ -212,7 +227,7 @@ Se detectaron múltiples fallos en el manejo, normalización y filtrado de fecha
 * **Changed:** `src/DatabaseService.gs` y `src/FeedsService.gs` normalizan fechas con `parseYmdDate` y soportan `job.epoch`.
 * **Added:** Respaldo inicial con Git (`.gitignore` e historial local en rama `main`).
 * **Added:** Pruebas de regresión de fechas (30 validaciones, 100% passing).
-* **Changed:** Versión actualizada a `2.5.7` en `src/Config.gs` y compilado en [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.5.7` en `src/Config.gs` y compilado en `codigo.gs`.
 
 ---
 
@@ -230,7 +245,7 @@ Se detectaron tres causas en los datos y extractores:
 * **Changed:** `detectCategory` en `src/TextSanitizer.gs` ahora usa `"General"` (en vez de `"General / Remoto"`) como categoría base; `WebController.gs` y `DatabaseService.gs` normalizan `"General / Remoto"` -> `"General"` y limpian `"Oportunidad remota"` cuando `!isRemote`.
 * **Fixed:** `src/GmailService.gs` (`extractEmailSnippet` y `buildHtmlJobMatch`) aísla el contexto deteniéndose antes del siguiente enlace `<a ...>` y no utiliza el asunto general del correo digest para marcar como remotas las ofertas individuales de su cuerpo.
 * **Added:** Pruebas de regresión exactas para el caso `"Auxiliar de cafe | La Comer"` y aislamiento de correos digest.
-* **Changed:** Versión actualizada a `2.5.6` en `src/Config.gs` y compilado en [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.5.6` en `src/Config.gs` y compilado en `codigo.gs`.
 
 ---
 
@@ -247,7 +262,7 @@ Se identificaron fallas combinadas tanto en la captura de vacantes remotas como 
 * **Changed:** `src/GeminiService.gs`, `src/DatabaseService.gs`, `src/FeedsService.gs` y `src/GmailService.gs`: solo declaran `"Remoto"` cuando hay indicios textuales o banderas explícitas de API (`remote: true`), dejando `""` si no existen indicios, manteniendo el descarte de ofertas presenciales/híbridas y ampliando el snippet HTML de Gmail (`-150` a `+600` chars).
 * **Fixed:** `src/Main.gs` evalúa `isExcludedRole(job.title, job.description)` incluyendo descripción.
 * **Added:** Pruebas multi-módulo verificando Español e Inglés con y sin indicios remotos, `PortalHtml.gs`, `FeedsService.gs`, `GmailService.gs` y `DatabaseService.gs`.
-* **Changed:** Versión actualizada a `2.5.5` en `src/Config.gs` y compilado en [codigo.gs](codigo.gs).
+* **Changed:** Versión actualizada a `2.5.5` en `src/Config.gs` y compilado en `codigo.gs`.
 
 ---
 
@@ -270,7 +285,7 @@ La investigación identificó 4 factores estructurales:
 * **Added:** Modularización de `resolvePortalLanguage` en `src/WebController.gs` asegurando cumplimiento estricto de la regla de < 30 líneas por función.
 * **Fixed:** Validación preventiva en `src/DatabaseService.gs` (`sanitizeJobRow` y `sanitizeExistingRow`) para no persistir filas presenciales.
 * **Added:** 4 nuevas pruebas unitarias (24 pruebas en total, 100% passing).
-* **Changed:** Archivo maestro [codigo.gs](codigo.gs) compilado y actualizado a versión 2.5.3 (57,887 bytes).
+* **Changed:** Archivo maestro `codigo.gs` compilado y actualizado a versión 2.5.3 (57,887 bytes).
 
 ---
 
@@ -285,7 +300,7 @@ Se requería optimizar el procesamiento diario de vacantes para no malgastar rec
   - `DIAS_MAXIMOS_PORTAL = 15`: En el portal web (`WebController.gs`), las ofertas se muestran durante 15 días y, tras cumplirse ese plazo, se ocultan automáticamente.
 * **Fixed:** Fortalecimiento de `isRecentDate` en `src/TextSanitizer.gs` para descartar de inmediato fechas vacías o inválidas.
 * **Added:** Suite de 20 pruebas unitarias.
-* **Changed:** Archivo maestro [codigo.gs](codigo.gs) actualizado a versión 2.5.2 (55,251 bytes).
+* **Changed:** Archivo maestro `codigo.gs` actualizado a versión 2.5.2 (55,251 bytes).
 
 ---
 
@@ -296,7 +311,7 @@ Una modificación experimental (`sanitizeHugeEntities`) que buscaba recortar des
 
 #### Cambios Implementados
 * **Removed:** Eliminación total de `sanitizeHugeEntities` y `limitXmlItems` en `src/TextSanitizer.gs`, preservando la versión robusta y limpia de `sanitizeXml` que purga comentarios dobles (`--`), scripts, estilos y caracteres ilegales sin alterar secciones CDATA ni entidades XML.
-* **Changed:** Archivo maestro [codigo.gs](codigo.gs) actualizado a versión 2.5.1.
+* **Changed:** Archivo maestro `codigo.gs` actualizado a versión 2.5.1.
 
 ---
 
@@ -313,7 +328,7 @@ Una modificación experimental (`sanitizeHugeEntities`) que buscaba recortar des
   - Se utilizó frontera de palabra con regex `/(?:^|[^a-z0-9])(?:ia|ai)(?:[^a-z0-9]|$)/` eliminando falsos positivos con palabras como "auditoría".
   - Se reordenó la evaluación priorizando *Ciberseguridad y Soporte TI* y *Ventas y SDR* sobre *Desarrollo de Software*.
   - Se garantizó la precedencia de "Data Entry" dentro de *Asistencia Virtual*.
-* **Added:** Validaciones unitarias automatizadas y generación consolidada de [codigo.gs](codigo.gs) con inyección dinámica de versión y verificación con Node.js VM.
+* **Added:** Validaciones unitarias automatizadas y generación consolidada de `codigo.gs` con inyección dinámica de versión y verificación con Node.js VM.
 
 ---
 

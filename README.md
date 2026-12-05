@@ -128,7 +128,7 @@ flowchart TD
 | **Fase 7** | Implementación del filtro estricto de idioma (Pre-filtro + Prompt Gemini). | Garantía de que el 100% de las vacantes mostradas sean en español o para hispanohablantes. |
 | **Fase 8** | Segmentación Bilingüe LATAM, filtros estilo Indeed y Refactorización Modular Senior. | Ingesta de ofertas en inglés abiertas a LATAM, pestañas interactivas, base de datos de 9 columnas y código desacoplado en 9 módulos (< 30 líneas). |
 | **Fase 9** | Motor Heurístico Multi-Capa de Detección de Idioma y Desacoplamiento de Gemini. | Clasificación determinista (dominio + título + stopwords previas a IA), escudo reactivo en el frontend, soporte de nichos Tech/DevOps/SDR y script de reclasificación en lote para las 381 filas existentes. |
-| **Fase 10** | Prevención de Desbordes JAXP y Validación Estructural. | Verificación estática de sintaxis en `codigo.gs` y validación estricta de modularidad en los módulos del proyecto. |
+| **Fase 10** | Prevención de Desbordes JAXP y Validación Estructural. | Verificación estática de sintaxis y validación estricta de modularidad en los módulos de `src/`. |
 | **Fase 11** | Enriquecimiento Profundo (`JSON-LD JobPosting`), Extractor Inteligente de Gmail y Gemini `responseSchema`. | Nuevo módulo `EnrichmentService.gs` (visita URLs en paralelo buscando `TELECOMMUTE`), lectura IA de boletines completos en Gmail sin ruido de botones UI, whitelist estricta en fuentes mixtas y curaduría en lotes de 15 vacantes con `responseSchema`. |
 | **Fase 12** | Acceso Mundial 100% Remoto, 18 Nichos y Migración de Credenciales/IDs a `PropertiesService`. | Cero tolerancia a vacantes locales o con restricción de país (`United States only`, `UK`, `Brasil`, `Filipinas`), preferencia de Español multi-idioma en el portal, 18 nichos sincronizados de extremo a extremo, retiro de fuentes RSS sin metadatos geográficos y lectura segura de `SPREADSHEET_ID`/`SHEET_NAME` desde `PropertiesService`. |
 
@@ -143,11 +143,10 @@ flowchart TD
   * `GmailService.gs`: Limpieza estructural y extracción inteligente de alertas de empleo desde Gmail.
   * `EnrichmentService.gs`: Deep Fetch paralelo, parser `schema.org/JobPosting` (`JSON-LD`) y validación remota previa a IA.
   * `GeminiService.gs`: Curaduría en lotes paralelos (`responseSchema` estricto) y síntesis en español con alcance remoto global.
-  * `DatabaseService.gs`: Persistencia de 9 columnas, auto-curación y contador atómico.
-  * `WebController.gs`: Controlador HTTP `doGet` y preparación de datos para la vista.
-  * `PortalHtml.gs`: Plantilla web interactiva con pestañas de idioma y filtros estilo Indeed.
+  * `DatabaseService.gs`: Persistencia de 11 columnas (`Vistas` y `Fecha Reporte`), auto-curación y lock atómico.
+  * `WebController.gs`: Controlador HTTP `doGet`, endpoints de vistas/reportes y preparación de datos para la vista.
+  * `PortalHtml.gs`: Plantilla web interactiva con pestañas de idioma, vistas, reporte (`👎`) y filtros estilo Indeed.
   * `Main.gs`: Orquestador diario (`importarVacantesDiarias`) y utilidades ejecutables.
-* **`codigo.gs`**: Archivo maestro consolidado generado automáticamente a partir de `src/` para despliegue en Google Apps Script.
 * **`CHANGELOG.md`**: Registro histórico cronológico de cambios, causas raíz y soluciones técnicas aplicadas.
 * **`README.md`**: Esta documentación técnica y guía de replicación comercial.
 
@@ -159,7 +158,7 @@ Si deseas clonar esta solución para ofrecerla como un servicio llave en mano a 
 
 ### Paso 1: Configurar la Base de Datos (Google Sheets)
 1. Crea una nueva hoja de cálculo en Google Drive.
-2. En la fila 1, define las siguientes **9 columnas**:
+2. En la fila 1, define las siguientes **11 columnas**:
    * **A:** `Fecha`
    * **B:** `Puesto`
    * **C:** `Empresa`
@@ -167,15 +166,16 @@ Si deseas clonar esta solución para ofrecerla como un servicio llave en mano a 
    * **E:** `Ubicación`
    * **F:** `Requisitos / Resumen`
    * **G:** `Enlace de Postulación`
-   * **H:** `Idioma` (*Español / Inglés*)
-   * **I:** `Categoría` (*Asistencia Virtual, Ventas, etc.*)
+   * **H:** `Idioma` (*Español / Inglés / Otro*)
+   * **I:** `Categoría` (*Desarrollo de Software, Asistencia Virtual, etc.*)
+   * **J:** `Vistas` (*contador entero*)
+   * **K:** `Fecha Reporte` (*timestamp ISO si fue marcada*)
 3. Copia el **ID de la hoja de cálculo** de la URL (ejemplo: `https://docs.google.com/spreadsheets/d/TU_ID_AQUI/edit`).
 
 ### Paso 2: Configurar Google Apps Script
 1. Dentro de la hoja, ve a **Extensiones > Apps Script**.
-2. **Opción recomendada (Modular):** Crea los 10 archivos de la carpeta `src/` en el panel de Apps Script y ajusta `PALABRAS_CLAVE` (y opcionalmente `GMAIL_LABEL_NAME`) en `Config.gs` según los nichos de tu proyecto.
-3. **Opción alternativa (Archivo único):** Copia y pega el contenido íntegro de [codigo.gs](codigo.gs) ajustando `PALABRAS_CLAVE` a tu mercado.
-4. En **Configuración del proyecto (⚙️) > Propiedades de la secuencia de comandos**, agrega las propiedades privadas de tu entorno:
+2. Crea los 10 archivos de la carpeta `src/` en el panel de Apps Script y ajusta `PALABRAS_CLAVE` (y opcionalmente `GMAIL_LABEL_NAME`) en `Config.gs` según los nichos de tu proyecto.
+3. En **Configuración del proyecto (⚙️) > Propiedades de la secuencia de comandos**, agrega las propiedades privadas de tu entorno:
    * `GEMINI_API_KEY`: Tu clave de Gemini AI Studio.
    * `SPREADSHEET_ID`: El ID de tu hoja de cálculo (opcional si el script vive vinculado dentro de la misma hoja).
    * `SHEET_NAME`: El nombre exacto de la pestaña destino (opcional; si se omite usa la primera pestaña).

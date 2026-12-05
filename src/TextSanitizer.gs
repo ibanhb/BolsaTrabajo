@@ -504,3 +504,19 @@ function isRecentDate(rawDate, maxDays) {
   const toUtc = s => { const p = s.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); };
   return Math.floor((toUtc(hoyYmd) - toUtc(ymd)) / 86400000) <= maxDays;
 }
+
+/**
+ * Evalúa si una vacante reportada con pulgar abajo ya cumplió 1 día (24h) para ocultarse del portal.
+ * @param {string|Date} rawReportDate - Timestamp o fecha guardada en columna K.
+ * @return {boolean} True si ya transcurrió al menos 1 día desde el reporte.
+ */
+function isReportExpired(rawReportDate) {
+  if (!rawReportDate) return false;
+  const hours = typeof HORAS_EXPIRACION_REPORTE !== 'undefined' ? HORAS_EXPIRACION_REPORTE : 24;
+  let ts = rawReportDate instanceof Date ? rawReportDate.getTime() : Date.parse(String(rawReportDate).trim());
+  if (isNaN(ts)) {
+    const ymd = parseYmdDate(rawReportDate);
+    ts = ymd ? Date.parse(`${ymd}T06:00:00Z`) : NaN;
+  }
+  return !isNaN(ts) && (Date.now() - ts) >= hours * 3600000;
+}
