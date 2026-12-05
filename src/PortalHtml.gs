@@ -84,11 +84,11 @@ function renderPortalHtml(portalData) {
 </head>
 <body>
   <div class="container">
-    <!-- PESTAÑAS DE IDIOMA -->
+    <!-- PESTAÑAS DE IDIOMA (Español primero; Todas global por defecto) -->
     <div class="tabs-container">
-      <button class="tab-btn active" id="tab-es" onclick="cambiarPestana('Español')">🇪🇸 En Español (<span id="count-es">0</span>)</button>
-      <button class="tab-btn" id="tab-en" onclick="cambiarPestana('Inglés')">🌐 In English - Acepta LATAM (<span id="count-en">0</span>)</button>
-      <button class="tab-btn" id="tab-todas" onclick="cambiarPestana('Todas')">📋 Todas (<span id="count-todas">0</span>)</button>
+      <button class="tab-btn active" id="tab-todas" onclick="cambiarPestana('Todas')">🌍 Todas - Global (<span id="count-todas">0</span>)</button>
+      <button class="tab-btn" id="tab-es" onclick="cambiarPestana('Español')">🇪🇸 En Español (<span id="count-es">0</span>)</button>
+      <button class="tab-btn" id="tab-otros" onclick="cambiarPestana('Otros')">🌐 Inglés / Otros idiomas (<span id="count-otros">0</span>)</button>
     </div>
 
     <!-- PANEL DE FILTROS ESTILO INDEED -->
@@ -102,12 +102,6 @@ function renderPortalHtml(portalData) {
         <select id="filtro-categoria" class="filter-select" onchange="aplicarFiltros()">
           <option value="">📂 Todos los Nichos</option>
           ${opcionesCategorias}
-        </select>
-        <select id="filtro-ubicacion" class="filter-select" onchange="aplicarFiltros()">
-          <option value="">📍 Todas las Ubicaciones</option>
-          <option value="México">México</option>
-          <option value="LATAM">América Latina / LATAM</option>
-          <option value="Global">Global / Worldwide</option>
         </select>
         <button class="btn-reset" onclick="limpiarFiltros()">🔄 Limpiar filtros</button>
       </div>
@@ -133,15 +127,15 @@ function renderPortalHtml(portalData) {
   <script>
     const TODAS_VACANTES = ${jsonVacantes};
     const POR_PAGINA = 12;
-    let pestanaActual = 'Español';
+    let pestanaActual = 'Todas';
     let vacantesFiltradas = [];
     let paginaActual = 1;
 
     function inicializarContadores() {
       const totalEs = TODAS_VACANTES.filter(v => v.idioma === 'Español').length;
-      const totalEn = TODAS_VACANTES.filter(v => v.idioma === 'Inglés').length;
+      const totalOtros = TODAS_VACANTES.filter(v => v.idioma !== 'Español').length;
       document.getElementById('count-es').textContent = totalEs;
-      document.getElementById('count-en').textContent = totalEn;
+      document.getElementById('count-otros').textContent = totalOtros;
       document.getElementById('count-todas').textContent = TODAS_VACANTES.length;
     }
 
@@ -149,7 +143,7 @@ function renderPortalHtml(portalData) {
       pestanaActual = idioma;
       document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
       if (idioma === 'Español') document.getElementById('tab-es').classList.add('active');
-      else if (idioma === 'Inglés') document.getElementById('tab-en').classList.add('active');
+      else if (idioma === 'Otros') document.getElementById('tab-otros').classList.add('active');
       else document.getElementById('tab-todas').classList.add('active');
       aplicarFiltros();
     }
@@ -158,13 +152,12 @@ function renderPortalHtml(portalData) {
       const termino = document.getElementById('buscador').value.trim().toLowerCase();
       const empresa = document.getElementById('filtro-empresa').value;
       const categoria = document.getElementById('filtro-categoria').value;
-      const ubicacion = document.getElementById('filtro-ubicacion').value;
 
       vacantesFiltradas = TODAS_VACANTES.filter(v => {
-        if (pestanaActual !== 'Todas' && v.idioma !== pestanaActual) return false;
+        if (pestanaActual === 'Español' && v.idioma !== 'Español') return false;
+        if (pestanaActual === 'Otros' && v.idioma === 'Español') return false;
         if (empresa && v.empresa !== empresa) return false;
         if (categoria && v.categoria !== categoria) return false;
-        if (ubicacion && !v.ubicacion.toLowerCase().includes(ubicacion.toLowerCase())) return false;
         if (termino) {
           const bolsaTexto = (v.titulo + ' ' + v.empresa + ' ' + v.requisitos + ' ' + v.categoria).toLowerCase();
           if (!bolsaTexto.includes(termino)) return false;
@@ -197,9 +190,9 @@ function renderPortalHtml(portalData) {
       let html = '';
       lote.forEach(v => {
         const badgeMod = v.modalidad ? '<span class="badge badge-mod">' + escapar(v.modalidad) + '</span> ' : '';
-        const badgeLang = v.idioma === 'Inglés' 
-          ? '<span class="badge badge-lang-en">🌐 Inglés (Acepta LATAM)</span>' 
-          : '<span class="badge badge-lang-es">🇪🇸 Español</span>';
+        const badgeLang = v.idioma === 'Español'
+          ? '<span class="badge badge-lang-es">🇪🇸 Español</span>'
+          : (v.idioma === 'Inglés' ? '<span class="badge badge-lang-en">🌐 Inglés (Global)</span>' : '<span class="badge badge-lang-en">🗣️ Otro idioma (Global)</span>');
 
         html += '<div class="job-card">' +
           '<div class="job-header">' +
@@ -233,7 +226,6 @@ function renderPortalHtml(portalData) {
       document.getElementById('buscador').value = '';
       document.getElementById('filtro-empresa').value = '';
       document.getElementById('filtro-categoria').value = '';
-      document.getElementById('filtro-ubicacion').value = '';
       aplicarFiltros();
     }
 

@@ -59,7 +59,7 @@ function normalizeModality(rawMod, title, reqs, loc, link) {
 function sanitizeJobRow(job, dateMap, today) {
   let link = String(job.enlace || '').trim();
   let reqs = String(job.requisitos || '').trim();
-  let loc = String(job.ubicacion || 'LATAM').trim();
+  let loc = String(job.ubicacion || 'Global / Remoto').trim();
   const title = String(job.titulo || '').trim();
   const company = String(job.empresa || '').trim();
 
@@ -69,10 +69,11 @@ function sanitizeJobRow(job, dateMap, today) {
     link = tempUrl;
   }
   if (!/^https?:\/\//i.test(link) && !/^mailto:/i.test(link)) return null;
+  if (isExcludedRole(title, reqs, loc, link)) return null;
   const mod = normalizeModality(job.modalidad, title, reqs, loc, link);
   if (!mod) return null;
 
-  if (loc.length > 30 || loc.toLowerCase().includes("vacante")) loc = "LATAM / Remoto";
+  if (loc.length > 30 || loc.toLowerCase().includes("vacante")) loc = "Global / Remoto";
   reqs = cleanSyntheticReqs(reqs, true);
   if (/^https?:\/\//i.test(reqs) || !reqs) reqs = `Oportunidad en ${company}. Revisa los detalles en el enlace.`;
 
@@ -83,7 +84,7 @@ function sanitizeJobRow(job, dateMap, today) {
 }
 
 /**
- * Normaliza y depura filas históricas: conserva únicamente vacantes 100% remotas confirmadas.
+ * Normaliza y depura filas históricas: conserva únicamente vacantes 100% remotas globales.
  */
 function sanitizeExistingRow(row) {
   let [date, title, company, mod, loc, reqs, link, lang, cat] = row;
@@ -91,20 +92,20 @@ function sanitizeExistingRow(row) {
   company = String(company || '').trim();
   link = String(link || '').trim();
   reqs = String(reqs || '').trim();
-  loc = String(loc || 'LATAM').trim();
+  loc = String(loc || 'Global / Remoto').trim();
 
   if (!title && !link) return null;
   const modNorm = normalizeText(mod || "");
-  if (modNorm.includes("presencial") || modNorm.includes("hibrid") || isExcludedRole(title, reqs)) return null;
+  if (modNorm.includes("presencial") || modNorm.includes("hibrid") || isExcludedRole(title, reqs, loc, link)) return null;
 
   if (!/^https?:\/\//i.test(link) && /^https?:\/\//i.test(reqs)) {
     link = reqs;
     reqs = `Oportunidad para ${title} en ${company || 'empresa destacada'}. Consulta los detalles en el enlace oficial.`;
-    loc = "LATAM";
+    loc = "Global / Remoto";
   }
 
   if (!isConfirmedRemote(title, reqs, loc, link)) return null;
-  if (loc.length > 30 || loc.toLowerCase().includes("vacante") || loc.toLowerCase().includes("himalayas")) loc = "LATAM / Remoto";
+  if (loc.length > 30 || loc.toLowerCase().includes("vacante") || loc.toLowerCase().includes("himalayas")) loc = "Global / Remoto";
   reqs = cleanSyntheticReqs(reqs, true);
   if (/^https?:\/\//i.test(reqs) || !reqs) reqs = `Oportunidad en ${company || 'empresa destacada'}. Revisa los requisitos en el enlace.`;
 

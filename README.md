@@ -20,32 +20,32 @@ El proyecto nació inicialmente como una **bolsa de trabajo privada** para gesti
 ```mermaid
 flowchart TD
     subgraph Fuentes["🌐 1. Fuentes Externas de Empleo"]
-        RSS["Feeds RSS 2.0<br/>(Jobicy, WWR, Himalayas, Findjobit)"]
+        RSS["Feeds RSS 2.0<br/>(Jobicy, WWR, Findjobit, Freelancer)"]
         ATOM["Feeds Atom XML<br/>(NoDesk index.xml)"]
-        JSON["APIs REST JSON<br/>(GetOnBoard, Remotive, RemoteOK, Arbeitnow)"]
+        JSON["APIs REST JSON<br/>(Remotive, RemoteOK, GetOnBoard, Arbeitnow)"]
     end
 
     subgraph Pipeline["⚙️ 2. Motor de Ingesta y Limpieza (Apps Script)"]
-        FETCH["UrlFetchApp (User-Agent navegador)"]
-        SANIT["sanitizarXml()<br/>• Limpieza BOM<br/>• Entidades HTML (&rsquo;, &nbsp;)<br/>• Detección y bloqueo de HTML"]
-        PARSER["Parser Dual RSS / Atom<br/>(XmlService + Namespaces)"]
-        DEDUP["Deduplicador por Set de URLs y Fecha Fresca (≤ 15 días)"]
-        LANG_PRE["esTextoEnEspanol()<br/>Pre-filtro lingüístico (conectores ES vs EN)"]
+        FETCH["UrlFetchApp (fetchAll paralelo)"]
+        SANIT["sanitizeXml() & extractRssRegionTags()<br/>• Limpieza BOM y entidades HTML<br/>• Detección HTML y lectura de tags con namespace"]
+        PARSER["Parser Dual RSS / Atom + Deep Fetch HTML<br/>(XmlService + JSON-LD JobPosting)"]
+        DEDUP["Deduplicador por URL y Fecha Fresca (≤ 7 días)"]
+        GEO["isConfirmedRemote() & isRestrictedRegion()<br/>• Exige modalidad 100% remota y acceso mundial<br/>• Bloquea restricciones por país (US-only, UK, BR, PH)"]
     end
 
     subgraph IA["🧠 3. Curaduría y Extracción con IA"]
-        GEMINI["Google Gemini 3.1 Flash-Lite<br/>(Temperature: 0.1 | JSON Schema)"]
-        PROMPT["Filtros Estrictos:<br/>1. 8 Nichos específicos<br/>2. Regionalización LATAM / México<br/>3. Idioma 100% en Español"]
+        GEMINI["Google Gemini 3.1 Flash-Lite<br/>(Temperature: 0.1 | responseSchema)"]
+        PROMPT["Filtros Estrictos:<br/>1. 18 Nichos permitidos<br/>2. 100% Remoto Global (Worldwide)<br/>3. Preferencia Español (multi-idioma permitido)"]
     end
 
     subgraph Storage["📊 4. Capa de Datos (Google Sheets)"]
-        SHEET[("Google Sheets<br/>Base de Datos")]
+        SHEET[("Google Sheets<br/>Base de Datos (9 columnas)")]
     end
 
     subgraph Frontend["💻 5. Capa de Presentación y Frontend"]
         WEBAPP["doGet() en Google Apps Script<br/>(ALLOWALL X-Frame-Options)"]
-        COUNTER["Contador de Visitas Persistente<br/>(PropertiesService + LockService)"]
-        UI["Portal Web Reactivo<br/>• Buscador en tiempo real<br/>• Paginación (10 x página)<br/>• Diseño móvil / desktop"]
+        COUNTER["Contador de Visitas Persistente<br/>(PropertiesService)"]
+        UI["Portal Web Reactivo<br/>• Pestañas Español / Otros / Global<br/>• Paginación (12 x página)<br/>• Diseño móvil / desktop"]
         SITES["Google Sites / Iframe"]
         SKOOL["Comunidad en Skool"]
     end
@@ -55,8 +55,8 @@ flowchart TD
     SANIT --> PARSER
     JSON --> DEDUP
     PARSER --> DEDUP
-    DEDUP --> LANG_PRE
-    LANG_PRE -->|Lote de hasta 80 vacantes| GEMINI
+    DEDUP --> GEO
+    GEO -->|Hasta 75 vacantes priorizadas| GEMINI
     PROMPT -.-> GEMINI
     GEMINI -->|JSON Estructurado| SHEET
     SHEET --> WEBAPP
@@ -82,23 +82,33 @@ flowchart TD
 * **Detección de páginas web falsas (`isHtmlDocument`):** Si una URL devuelve un documento HTML (`<!DOCTYPE html>` o `<html>`) en lugar de XML, el script lo detecta y lo omite limpiamente sin interrumpir el proceso.
 * **Limpieza de BOM y caracteres ocultos:** Remueve bytes UTF-8 BOM (`\uFEFF`) antes del primer carácter `<`.
 
-### C. Filtro Lingüístico Estricto y Bloqueo de Idiomas No Permitidos
-1. **Detección Determinista Multi-Capa (`detectLanguage`):** Analiza priores de dominio, marcadores unívocos en español e inglés y densidad de conectores en la descripción original antes de la traducción por IA.
-2. **Bloqueo Preventivo de Idiomas Europeos No Admitidos (`isForeignLanguage`):** Filtra y descarta proactivamente ofertas redactadas en neerlandés/flamenco (Bélgica y Países Bajos), alemán, francés o portugués (`voor`, `gezocht`, `vacature`, `für`, `pour`, etc.), evitando que ofertas europeas locales se cuelen en el portal.
-3. **Filtro Semántico con Gemini:** Descarte categórico en el prompt de IA para vacantes con restricciones territoriales en Europa o en idiomas distintos a español o inglés.
+### C. Filtro Estricto 100% Remoto Global y Preferencia de Idioma
+1. **Acceso Mundial Sin Restricción de País (`isConfirmedRemote` & `isRestrictedRegion`):** Exige confirmación explícita de teletrabajo y descarta vacantes presenciales, híbridas o limitadas a un solo país/región cerrada (`United States only`, `UK`, `Brasil`, `Filipinas`, Europa/`EMEA`, Canadá, etc.), validando tanto títulos y descripciones como etiquetas XML con namespace y páginas `JSON-LD`.
+2. **Clasificación Multi-Capa con Preferencia por Español (`detectLanguage`):** Prioriza las vacantes en Español en el ordenamiento y la interfaz del portal, admitiendo Inglés u otros idiomas siempre que cumplan acceso remoto mundial.
+3. **Curaduría Estructurada con Gemini:** Resume requisitos útiles en español mediante `responseSchema` estricto y descarta fraudes o empleos no teletrabajables.
 
-### D. Nichos de Empleo Cubiertos (8 Especialidades)
-1. Asistencia Remota y Administración Virtual (Data Entry, Back Office, Asistente Ejecutivo).
-2. Soporte Técnico y Atención al Cliente (Help Desk, Chat Soporte, Customer Success).
-3. Edición de Video, Diseño Gráfico y Multimedia (Reels, TikTok, Premiere, CapCut, Canva, UI/UX).
-4. Marketing Digital y Redes Sociales (Community Manager, Meta Ads, Google Ads, Copywriting, SEO).
-5. Ventas y Prospección (SDR, BDR, Closers de ventas, Telemarketing).
-6. Educación y Capacitación (Tutores virtuales, diseñadores instruccionales).
-7. Finanzas y Contabilidad (Auxiliares contables, facturación, cobranza).
-8. Traducción y Transcripción (Traductores e intérpretes bilingües).
+### D. Nichos de Empleo Cubiertos (18 Especialidades)
+1. Tecnología, Desarrollo e IA (Software Engineer, Frontend, Backend, Fullstack, IA/Data).
+2. Infraestructura, Cloud y DevOps (DevOps, SRE, AWS, Azure, GCP, SysAdmin, Soporte TI).
+3. Ventas, Prospección y Comercial (SDR, BDR, Closers de ventas, Account Executives).
+4. Asistencia Remota y Administración Virtual (Virtual Assistant, Data Entry, Agenda, Back Office).
+5. Soporte Técnico y Atención al Cliente (Customer Support, Help Desk, Call Center, Customer Success).
+6. Edición de Video, Diseño y Multimedia (Video Editor, Reels, Diseño Gráfico, UI/UX, Multimedia).
+7. Marketing Digital y Redes Sociales (Community Manager, Ads, Copywriting, SEO, E-commerce).
+8. Educación y Capacitación (Tutores virtuales, profesores online, diseñadores instruccionales).
+9. Finanzas y Contabilidad (Auxiliares contables, facturación, cobranza, Bookkeeper).
+10. Traducción y Transcripción (Traductores, transcriptores e intérpretes bilingües).
+11. Gestión de Proyectos, Producto y Operaciones (Project Manager, Scrum Master, Product Owner, RevOps).
+12. Recursos Humanos y Reclutamiento IT (Talent Acquisition, Reclutador bilingüe, People Operations, HRBP).
+13. Salud, Telemedicina y Bienestar (Medical Billing, Health Coaches, Psicólogos, Coordinadores de pacientes).
+14. Legal, Cumplimiento y Propiedad Intelectual (Paralegales remotos, Contract Managers, Compliance, Data Privacy).
+15. Entrenamiento de IA y Calidad de Datos (AI Trainers, Data Annotators, RLHF Evaluators, QA Testers).
+16. Logística, Cadena de Suministro y Compras (Supply Chain Analyst, Dispatchers, Procurement, Freight Brokers).
+17. Ciberseguridad y Auditoría (SOC Analyst, Pentester, Information Security, Auditoría TI).
+18. Bienes Raíces y Seguros (Real Estate Virtual Assistant, Transaction Coordinator, Claims Adjusters).
 
 ### E. Portal Web Integrado (Google Apps Script Web App)
-* **Paginación dinámica:** Muestra lotes de 10 ofertas por página para máxima velocidad de carga.
+* **Paginación dinámica:** Muestra lotes de 12 ofertas por página para máxima velocidad de carga.
 * **Buscador instantáneo:** Búsqueda en cliente por título, empresa, ubicación o requisitos sin recargar la página.
 * **Contador de visitas atómico:** Utiliza `LockService` y `PropertiesService` para contar visitas reales evitando condiciones de carrera.
 * **Integrable vía Iframe:** Configurado con `HtmlService.XFrameOptionsMode.ALLOWALL` para incrustarse sin restricciones en Google Sites, Skool, Notion o sitios WordPress.
@@ -120,18 +130,19 @@ flowchart TD
 | **Fase 9** | Motor Heurístico Multi-Capa de Detección de Idioma y Desacoplamiento de Gemini. | Clasificación determinista (dominio + título + stopwords previas a IA), escudo reactivo en el frontend, soporte de nichos Tech/DevOps/SDR y script de reclasificación en lote para las 381 filas existentes. |
 | **Fase 10** | Prevención de Desbordes JAXP y Validación Estructural. | Verificación estática de sintaxis en `codigo.gs` y validación estricta de modularidad en los módulos del proyecto. |
 | **Fase 11** | Enriquecimiento Profundo (`JSON-LD JobPosting`), Extractor Inteligente de Gmail y Gemini `responseSchema`. | Nuevo módulo `EnrichmentService.gs` (visita URLs en paralelo buscando `TELECOMMUTE`), lectura IA de boletines completos en Gmail sin ruido de botones UI, whitelist estricta en fuentes mixtas y curaduría en lotes de 15 vacantes con `responseSchema`. |
+| **Fase 12** | Acceso Mundial 100% Remoto, 18 Nichos y Migración de Credenciales/IDs a `PropertiesService`. | Cero tolerancia a vacantes locales o con restricción de país (`United States only`, `UK`, `Brasil`, `Filipinas`), preferencia de Español multi-idioma en el portal, 18 nichos sincronizados de extremo a extremo, retiro de fuentes RSS sin metadatos geográficos y lectura segura de `SPREADSHEET_ID`/`SHEET_NAME` desde `PropertiesService`. |
 
 ---
 
 ## 📂 5. Estructura de los Archivos del Repositorio
 
 * **`src/`**: Módulos independientes desacoplados según el principio de responsabilidad única (SRP):
-  * `Config.gs`: Constantes, parámetros globales, nichos y lectura de API Key.
-  * `TextSanitizer.gs`: Normalización, saneamiento de XML y clasificación de fechas/idiomas/modalidad.
-  * `FeedsService.gs`: Descargas concurrentes con `UrlFetchApp.fetchAll` y parsers RSS/Atom/JSON.
+  * `Config.gs`: Constantes, parámetros globales, nichos y lectura segura desde `PropertiesService` (`getGeminiApiKey`, `getTargetSheet`).
+  * `TextSanitizer.gs`: Normalización, saneamiento de XML y clasificación de fechas, idiomas, categorías y restricciones geográficas.
+  * `FeedsService.gs`: Descargas concurrentes con `UrlFetchApp.fetchAll` y parsers RSS/Atom/JSON (incluyendo metadatos con namespace).
   * `GmailService.gs`: Limpieza estructural y extracción inteligente de alertas de empleo desde Gmail.
   * `EnrichmentService.gs`: Deep Fetch paralelo, parser `schema.org/JobPosting` (`JSON-LD`) y validación remota previa a IA.
-  * `GeminiService.gs`: Curaduría en lotes pequeños (`responseSchema` estricto) y síntesis bilingüe para LATAM.
+  * `GeminiService.gs`: Curaduría en lotes paralelos (`responseSchema` estricto) y síntesis en español con alcance remoto global.
   * `DatabaseService.gs`: Persistencia de 9 columnas, auto-curación y contador atómico.
   * `WebController.gs`: Controlador HTTP `doGet` y preparación de datos para la vista.
   * `PortalHtml.gs`: Plantilla web interactiva con pestañas de idioma y filtros estilo Indeed.

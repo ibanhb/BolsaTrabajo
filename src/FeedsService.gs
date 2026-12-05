@@ -58,16 +58,33 @@ function executeConcurrentRequests(requests, allowRetry) {
 }
 
 /**
+ * Extrae metadatos regionales o de restricción geográfica en RSS/Atom incluyendo etiquetas con namespace XML.
+ */
+function extractRssRegionTags(item) {
+  const vals = [];
+  if (typeof item.getChildren === 'function') {
+    item.getChildren().forEach(c => {
+      if (/region|location|restriction|country|anywhere/i.test(c.getName() || '')) {
+        const txt = String(c.getText() || '').trim();
+        if (txt) vals.push(txt);
+      }
+    });
+  }
+  return Array.from(new Set(vals)).join(', ');
+}
+
+/**
  * Extrae los campos básicos de un nodo de feed RSS o Atom.
  */
 function extractRssNodeData(item, isAtom, ns) {
+  const region = extractRssRegionTags(item);
   if (isAtom) {
     const titleEl = ns ? item.getChild('title', ns) : item.getChild('title');
     const linkEl = ns ? item.getChild('link', ns) : item.getChild('link');
     const pubEl = ns ? (item.getChild('published', ns) || item.getChild('updated', ns)) : (item.getChild('published') || item.getChild('updated'));
     const descEl = ns ? (item.getChild('summary', ns) || item.getChild('content', ns)) : (item.getChild('summary') || item.getChild('content'));
     const href = linkEl && linkEl.getAttribute('href') ? linkEl.getAttribute('href').getValue() : (linkEl ? linkEl.getText() : '');
-    return { title: titleEl ? titleEl.getText() : '', link: href, date: pubEl ? pubEl.getText() : '', desc: descEl ? descEl.getText() : '' };
+    return { title: titleEl ? titleEl.getText() : '', link: href, date: pubEl ? pubEl.getText() : '', desc: descEl ? descEl.getText() : '', region };
   }
   const guid = item.getChild('guid');
   const guidLink = guid && guid.getText().startsWith('http') ? guid.getText() : '';
@@ -75,7 +92,8 @@ function extractRssNodeData(item, isAtom, ns) {
     title: item.getChildText('title') || '',
     link: item.getChildText('link') || guidLink,
     date: item.getChildText('pubDate') || item.getChildText('date') || '',
-    desc: item.getChildText('description') || ''
+    desc: item.getChildText('description') || '',
+    region: region || item.getChildText('region') || item.getChildText('location') || ''
   };
 }
 
@@ -86,23 +104,20 @@ function processSingleRssItem(item, isAtom, ns, existingLinks, dateMap) {
   const data = extractRssNodeData(item, isAtom, ns);
   const link = (data.link || '').trim();
   const fullDesc = data.desc.replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
-  if (!link || existingLinks.has(link) || isExcludedRole(data.title, fullDesc)) return null;
+  if (!link || existingLinks.has(link) || isExcludedRole(data.title, fullDesc, data.region, link)) return null;
 
   const fecha = normalizeDate(data.date);
   if (!isRecentDate(fecha, DIAS_MAXIMOS_FEEDS)) return null;
+  if (!isConfirmedRemote(data.title, fullDesc, data.region, link)) return null;
 
-  if (!isConfirmedRemote(data.title, fullDesc, '', link)) return null;
-
+  const ww = isWorldwideText(`${data.region} ${data.title} ${fullDesc}`);
   dateMap.set(link, fecha);
   return {
-    title: data.title,
-    link: link,
-    fechaPublicacion: fecha,
-    modalidad: "Remoto",
-    location: 'LATAM / Remoto',
+    title: data.title, link, fechaPublicacion: fecha, modalidad: "Remoto",
+    location: ww ? (data.region || 'Global / Remoto') : '',
+    worldwideConfirmed: ww,
     description: fullDesc.substring(0, 1800),
-    idioma: detectLanguage(data.title, link, fullDesc),
-    source: "RSS"
+    idioma: detectLanguage(data.title, link, fullDesc), source: "RSS"
   };
 }
 
@@ -121,7 +136,7 @@ function parseRssResponse(urlFeed, response, existingLinks, dateMap) {
     const isAtom = root.getName().toLowerCase() === 'feed';
     const items = isAtom ? (ns ? root.getChildren('entry', ns) : root.getChildren('entry')) : (root.getChild('channel') ? root.getChild('channel').getChildren('item') : []);
 
-    items.slice(0, 40).forEach(item => {
+    items.slice(0, 100).forEach(item => {
       const job = processSingleRssItem(item, isAtom, ns, existingLinks, dateMap);
       if (job) vacantes.push(job);
     });
@@ -132,7 +147,7 @@ function parseRssResponse(urlFeed, response, existingLinks, dateMap) {
 }
 
 /**
- * Determina modalidad remota estricta: null si presencial o mixta sin indicio, 'Remoto' si confirmada, '' si dedicada.
+ * Determina modalidad remota estricta: null si presencial o mixta sin indicio, 'Remoto' si confirmada.
  */
 function resolveJsonRemoteModality(job, fuente, title, fullDesc, loc) {
   const attrs = job.attributes || {};
@@ -152,26 +167,24 @@ function mapSingleJsonJob(job, fuente, existingLinks, dateMap) {
   const link = String(job.url || (job.links && job.links.public_url) || '').trim();
   const title = String(job.title || job.position || (job.attributes && job.attributes.title) || '');
   const rawDesc = String(job.description || (job.attributes && job.attributes.description) || '').replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
-  if (!link || existingLinks.has(link) || isExcludedRole(title, rawDesc)) return null;
+  const rawLoc = String(job.candidate_required_location || job.location || '').trim();
+  if (!link || existingLinks.has(link) || isExcludedRole(title, rawDesc, rawLoc, link)) return null;
 
   const rawDate = job.publication_date || job.date || job.created_at || job.epoch || (job.attributes && (job.attributes.published_at || job.attributes.created_at));
   const fecha = normalizeDate(rawDate);
   if (!isRecentDate(fecha, DIAS_MAXIMOS_FEEDS)) return null;
 
-  const rawLoc = job.candidate_required_location || job.location || '';
   const modalidad = resolveJsonRemoteModality(job, fuente, title, rawDesc, rawLoc);
   if (modalidad === null) return null;
 
+  const ww = isWorldwideText(`${rawLoc} ${title} ${rawDesc}`) || (fuente.name === 'RemoteOK' && !rawLoc);
   dateMap.set(link, fecha);
   return {
-    title,
-    link,
-    fechaPublicacion: fecha,
-    modalidad,
-    location: rawLoc || 'LATAM / Remoto',
+    title, link, fechaPublicacion: fecha, modalidad,
+    location: rawLoc || (ww ? 'Global / Remoto' : ''),
+    worldwideConfirmed: ww,
     description: rawDesc.substring(0, 1800),
-    idioma: detectLanguage(title, link, rawDesc),
-    source: fuente.name
+    idioma: detectLanguage(title, link, rawDesc), source: fuente.name
   };
 }
 
@@ -186,7 +199,7 @@ function parseJsonResponse(fuente, response, existingLinks, dateMap) {
     const json = JSON.parse(response.getContentText());
     const rawJobs = json.jobs || json.data || (Array.isArray(json) ? json.slice(1) : []);
 
-    rawJobs.slice(0, 35).forEach(job => {
+    rawJobs.slice(0, 100).forEach(job => {
       const item = mapSingleJsonJob(job, fuente, existingLinks, dateMap);
       if (item) vacantes.push(item);
     });

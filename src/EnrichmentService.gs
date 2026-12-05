@@ -23,6 +23,15 @@ function findJobPostingNode(parsed) {
 }
 
 /**
+ * Extrae países o regiones requeridas desde applicantLocationRequirements en JSON-LD.
+ */
+function extractApplicantLocation(reqLoc) {
+  if (!reqLoc) return '';
+  if (Array.isArray(reqLoc)) return reqLoc.map(r => (typeof r === 'string' ? r : r && r.name) || '').filter(Boolean).join(', ');
+  return typeof reqLoc === 'string' ? reqLoc : String(reqLoc.name || '');
+}
+
+/**
  * Extrae metadatos estructurados de un nodo schema.org/JobPosting.
  * @param {Object} node - Objeto JobPosting válido.
  * @return {Object} Campos normalizados de la vacante.
@@ -35,6 +44,7 @@ function parseJobPostingNode(node) {
   const locObj = Array.isArray(node.jobLocation) ? node.jobLocation[0] : node.jobLocation;
   const addr = locObj && locObj.address ? locObj.address : {};
   const place = [addr.addressLocality, addr.addressRegion, addr.addressCountry].filter(Boolean).join(', ');
+  const applicantLoc = extractApplicantLocation(node.applicantLocationRequirements);
   const desc = String(node.description || '').replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
   const salary = node.baseSalary && node.baseSalary.value ? `${node.baseSalary.value.value || node.baseSalary.value} ${node.baseSalary.currency || ''}`.trim() : '';
 
@@ -43,7 +53,7 @@ function parseJobPostingNode(node) {
     company: company.trim(),
     isTelecommute,
     hasPhysicalLocation: Boolean(place && !isTelecommute),
-    location: place,
+    location: applicantLoc || place,
     description: salary ? `Sueldo: ${salary}. ${desc}` : desc
   };
 }
@@ -75,16 +85,16 @@ function extractJobPostingJsonLd(html) {
  * @param {string} html - Código HTML de la vacante.
  * @return {string} Extracto textual limpio hasta 1800 caracteres.
  */
-function extractCleanPageText(html) {
+function extractCleanPageText(html, maxLen) {
   if (!html) return '';
   const cleaned = html
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<(?:nav|header|footer)[\s\S]*?<\/(?:nav|header|footer)>/gi, ' ')
+    .replace(/<(?:nav|footer)[\s\S]*?<\/(?:nav|footer)>/gi, ' ')
     .replace(/<[^>]*>?/gm, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return cleaned.substring(0, 1800);
+  return cleaned.substring(0, maxLen || 2200);
 }
 
 /**
@@ -95,12 +105,15 @@ function extractCleanPageText(html) {
  */
 function applyEnrichmentToJob(job, html) {
   const ld = extractJobPostingJsonLd(html);
-  const pageText = ld ? ld.description : extractCleanPageText(html);
+  const fullHtmlText = html ? extractCleanPageText(html, 15000) : '';
+  const pageText = ld ? ld.description : fullHtmlText.substring(0, 2200);
   const fullDesc = pageText && pageText.length > (job.description || '').length ? pageText : (job.description || '');
   const title = (ld && ld.title) ? ld.title : job.title;
   const company = (ld && ld.company) ? ld.company : (job.company || '');
 
-  if (isExcludedRole(title, fullDesc)) return null;
+  const finalLoc = (ld && ld.location) ? ld.location : job.location;
+  const rawScan = `${fullDesc} ${fullHtmlText}`;
+  if (isExcludedRole(title, rawScan, finalLoc, job.link)) return null;
   const remoteConfirmed = (ld && ld.isTelecommute) || hasRemoteIndications(title, fullDesc, job.location);
   if (ld && ld.hasPhysicalLocation && !remoteConfirmed) return null;
   if (!isTrustedRemoteSource(job.source, job.link) && !remoteConfirmed) return null;
@@ -110,7 +123,7 @@ function applyEnrichmentToJob(job, html) {
     title,
     company,
     modalidad: 'Remoto',
-    location: job.location || 'LATAM / Remoto',
+    location: job.location || 'Global / Remoto',
     description: fullDesc.substring(0, 1800)
   };
 }
@@ -125,7 +138,7 @@ function needsDeepFetch(job) {
   const u = job.link.toLowerCase();
   const skipDomains = ['linkedin.com', 'indeed.', 'glassdoor.', 'computrabajo.', 'occ.com.mx', 'remoteok.com', 'weworkremotely.com', 'jobicy.com'];
   if (skipDomains.some(d => u.includes(d))) return false;
-  return job.source === 'Correo / Gmail' || (job.description || '').length < 250;
+  return job.source === 'Correo / Gmail' || u.includes('himalayas.app') || !job.worldwideConfirmed || (job.description || '').length < 250;
 }
 
 /**
@@ -135,8 +148,8 @@ function needsDeepFetch(job) {
  */
 function enrichCandidateJobs(candidateJobs) {
   if (!candidateJobs || candidateJobs.length === 0) return [];
-  const cap = typeof MAX_ENRICH_CANDIDATES !== 'undefined' ? MAX_ENRICH_CANDIDATES : 30;
-  const fetchCap = typeof MAX_DEEP_FETCH !== 'undefined' ? MAX_DEEP_FETCH : 8;
+  const cap = typeof MAX_ENRICH_CANDIDATES !== 'undefined' ? MAX_ENRICH_CANDIDATES : 60;
+  const fetchCap = typeof MAX_DEEP_FETCH !== 'undefined' ? MAX_DEEP_FETCH : 12;
   const subset = candidateJobs.slice(0, cap);
   const toFetch = subset.filter(needsDeepFetch).slice(0, fetchCap);
   const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' };

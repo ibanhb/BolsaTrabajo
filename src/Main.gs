@@ -3,6 +3,23 @@
 // ========================================================
 
 /**
+ * Filtra candidatas válidas y prioriza Español y fuentes Worldwide confirmadas.
+ */
+function prioritizeCandidates(rawJobs) {
+  const rank = j => {
+    let score = 0;
+    if (j.idioma === 'Español') score += 4;
+    if (j.worldwideConfirmed) score += 3;
+    if (j.source === 'Correo / Gmail' || isRemoteBoardUrl(j.link)) score += 1;
+    if (String(j.link || '').toLowerCase().includes('himalayas.app') && !j.worldwideConfirmed) score -= 2;
+    return score;
+  };
+  return rawJobs
+    .filter(j => matchesKeywords(j.title, j.description, j.location) && !isExcludedRole(j.title, j.description, j.location, j.link))
+    .sort((a, b) => rank(b) - rank(a));
+}
+
+/**
  * Función principal que orquesta la ingesta diaria de ofertas desde Feeds y Gmail.
  */
 function importarVacantesDiarias() {
@@ -20,9 +37,7 @@ function importarVacantesDiarias() {
   const rawGmailJobs = fetchGmailJobs(existingLinks, dateMap);
   Logger.log(`[2/4] Gmail (${sec(tGmail)}s): ${rawGmailJobs.length} vacantes.`);
 
-  const candidateJobs = [...rawFeedJobs, ...rawGmailJobs].filter(job =>
-    matchesKeywords(job.title, job.description, job.location) && !isExcludedRole(job.title, job.description)
-  );
+  const candidateJobs = prioritizeCandidates([...rawFeedJobs, ...rawGmailJobs]);
   Logger.log(`Candidatas filtradas: ${candidateJobs.length}`);
   if (candidateJobs.length === 0) return;
 

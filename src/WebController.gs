@@ -16,14 +16,15 @@ function doGet() {
 }
 
 /**
- * Resuelve y valida el idioma para renderizado en el portal.
+ * Resuelve y valida el idioma para renderizado en el portal (prioriza Español, admite Inglés u Otro).
  */
 function resolvePortalLanguage(title, link, rawLang) {
   let lang = String(rawLang || '').trim();
-  if (!lang || lang === "Otro" || (lang === "Español" && isEnglishDomain(link) && !hasSpanishTitleMarkers(title))) {
+  if (!lang || (lang === "Español" && isEnglishDomain(link) && !hasSpanishTitleMarkers(title))) {
     lang = detectLanguage(title, link, "");
   }
-  return lang === "Inglés" ? "Inglés" : (lang === "Otro" ? null : "Español");
+  if (lang === "Español" || lang === "Inglés") return lang;
+  return "Otro";
 }
 
 /**
@@ -32,26 +33,26 @@ function resolvePortalLanguage(title, link, rawLang) {
 function buildPortalRow(row) {
   const title = String(row[1] || '').trim();
   const mod = String(row[3] || '').trim().toLowerCase();
-  if (!title || isForeignLanguage(title, row[5])) return null;
-  if (mod.includes("presencial") || mod.includes("hibrid") || isPresentialJob(title, row[5])) return null;
+  const rawLoc = String(row[4] || '').trim();
+  const link = String(row[6] || '').trim();
+  if (!title || isExcludedRole(title, row[5], rawLoc, link)) return null;
+  if (mod.includes("presencial") || mod.includes("hibrid")) return null;
 
   const dateStr = parseYmdDate(row[0]);
   if (!isRecentDate(dateStr, DIAS_MAXIMOS_PORTAL)) return null;
 
-  const link = String(row[6] || '').trim();
-  const lang = resolvePortalLanguage(title, link, row[7]);
-  if (!lang) return null;
-
-  const rawLoc = String(row[4] || 'LATAM').trim();
   if (!isConfirmedRemote(title, row[5], rawLoc, link)) return null;
+
+  const lang = resolvePortalLanguage(title, link, row[7]);
   const rawCat = String(row[8] || detectCategory(title, row[5])).trim();
+  const cleanLoc = stripSyntheticRemoteText(rawLoc) || 'Global / Remoto';
 
   return {
     fecha: dateStr,
     titulo: title,
     empresa: String(row[2] || 'Empresa').trim(),
     modalidad: "Remoto",
-    ubicacion: rawLoc || 'LATAM / Remoto',
+    ubicacion: cleanLoc,
     requisitos: cleanSyntheticReqs(row[5], true),
     enlace: link,
     idioma: lang,
@@ -60,7 +61,7 @@ function buildPortalRow(row) {
 }
 
 /**
- * Extrae y enriquece las vacantes activas y listas de filtros únicos para el frontend.
+ * Extrae y ordena las vacantes globales activas priorizando Español y fechas más recientes.
  */
 function getPortalData(totalVisitas) {
   const sheet = getTargetSheet();
@@ -79,11 +80,10 @@ function getPortalData(totalVisitas) {
     vacantes.push(job);
   });
 
-  vacantes.sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const prio = lang => (lang === 'Español' ? 0 : (lang === 'Inglés' ? 1 : 2));
+  vacantes.sort((a, b) => prio(a.idioma) - prio(b.idioma) || b.fecha.localeCompare(a.fecha));
   return {
-    vacantes,
-    empresas: Array.from(empresasSet).sort(),
-    categorias: Array.from(categoriasSet).sort(),
-    totalVisitas: totalVisitas || 1
+    vacantes, empresas: Array.from(empresasSet).sort(),
+    categorias: Array.from(categoriasSet).sort(), totalVisitas: totalVisitas || 1
   };
 }

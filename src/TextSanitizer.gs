@@ -16,13 +16,54 @@ function normalizeText(text) {
 }
 
 /**
- * Detecta si el texto está redactado en un idioma no objetivo (neerlandés, alemán, francés).
+ * Detecta si el texto está redactado en portugués o exige portugués como idioma principal.
+ * @param {string} rawText - Texto original sin normalizar (conserva ã, õ, ç).
+ * @param {string} paddedNorm - Texto normalizado con espacios delimitadores.
+ * @return {boolean} True si contiene marcadores inequívocos de portugués.
+ */
+function hasPortugueseMarkers(rawText, paddedNorm) {
+  if (/[ãõ]|ç[aãõo]/i.test(rawText)) return true;
+  const ptMarkers = [
+    " vaga ", " vagas ", " desenvolvedor ", " desenvolvedora ", " atendimento ", " estagio ",
+    " estagiario ", " estagiaria ", " voce ", " nao ", " tambem ", " sao paulo ", " rio de janeiro ",
+    " belo horizonte ", " porto alegre ", " florianopolis ", " trabalhar com ", " atuar como ",
+    " experiencia com ", " conhecimento em ", " candidatar ", " inscreva ", " procuramos um ",
+    " procuramos uma ", " buscamos um ", " buscamos uma ", " para uma ", " em uma ", " regime pj ",
+    " contratacao pj ", " inicio imediato ", " segunda a sexta ", " fluent in portuguese",
+    " native portuguese", " portuguese speaker", " lingua portuguesa",
+    " infraestrutura ", " executivo ", " executiva ", " de contas ", " pleno ", " plena ",
+    " vendas ", " suporte ", " projetos ", " de dados ", " engenheiro ", " engenheira ",
+    " engenharia ", " desenvolvimento ", " servicos ", " home office sp ", " home office rj "
+  ];
+  return ptMarkers.some(m => paddedNorm.includes(m));
+}
+
+/**
+ * Detecta si el texto está redactado en filipino / tagalog o exige dicho idioma.
+ * @param {string} paddedNorm - Texto normalizado con espacios delimitadores.
+ * @return {boolean} True si contiene marcadores de filipino / tagalog.
+ */
+function hasFilipinoMarkers(paddedNorm) {
+  const tlMarkers = [
+    " trabaho ", " naghahanap ", " kailangan ", " marunong ", " magaling ", " empleyado ",
+    " sahod ", " suweldo ", " pilipinas ", " tagalog ", " taglish ", " kabayan ", " sa bahay ",
+    " mag apply ", " mag-apply ", " para sa ", " mabilis na ", " karaniwang ", " bilang ",
+    " aming ", " iyong ", " ikaw ", " namin ", " lahat ", " lamang ", " meron ", " salamat ",
+    " fluent in tagalog", " tagalog speaker", " native tagalog", " filipino only", " filipinos only"
+  ];
+  return tlMarkers.some(m => paddedNorm.includes(m));
+}
+
+/**
+ * Detecta si el texto está redactado en un idioma no objetivo (portugués, filipino, neerlandés, alemán, francés).
  * @param {string} title - Título del puesto.
  * @param {string} text - Descripción o requisitos del puesto.
  * @return {boolean} True si contiene marcadores de idiomas extranjeros no admitidos.
  */
 function isForeignLanguage(title, text) {
-  const full = " " + normalizeText(`${title} ${text || ''}`) + " ";
+  const raw = `${title || ''} ${text || ''}`;
+  const full = " " + normalizeText(raw) + " ";
+  if (hasPortugueseMarkers(raw, full) || hasFilipinoMarkers(full)) return true;
   const foreignMarkers = [
     " voor ", " gezocht ", " vacature ", " medewerker ", " beheerder ", " ontwikkelaar ",
     " stagiair ", " ervaring ", " solliciteer ", " functie ", " voltijds ", " deeltijds ",
@@ -183,15 +224,78 @@ function isTrustedRemoteSource(sourceName, link) {
 }
 
 /**
- * Filtra esquemas fraudulentos, empleos no remunerados, presenciales o idiomas no admitidos.
+ * Detecta si un texto o campo de ubicación confirma explícitamente alcance mundial (Worldwide/Anywhere).
+ * @param {string} text - Ubicación o metadato a evaluar.
+ * @return {boolean} True si indica explícitamente trabajo desde cualquier lugar del mundo.
+ */
+function isWorldwideText(text) {
+  const norm = normalizeText(text || '');
+  return ["global", "worldwide", "anywhere", "work from anywhere", "todo el mundo", "cualquier parte del mundo", "sin restriccion"].some(w => norm.includes(w));
+}
+
+/**
+ * Evalúa si la ubicación restringe la oferta a un país, ciudad o región cerrada (solo admite Global / Worldwide / Anywhere).
+ * @param {string} location - Ubicación declarada en la oferta.
+ * @return {boolean} True si exige residir en un país o región específica.
+ */
+function isRestrictedLocation(location) {
+  const loc = normalizeText(stripSyntheticRemoteText(location || ''));
+  if (!loc) return false;
+  const isWorldwide = isWorldwideText(loc);
+  const restrictedAreas = [
+    "uk", "gb", "united kingdom", "reino unido", "great britain", "england", "scotland", "wales", "london", "londres",
+    "usa", "united states", "estados unidos", "eeuu", "us only", "north america", "latam", "latin america", "latinoamerica",
+    "brazil", "brasil", "sao paulo", "rio de janeiro", "philippines", "filipinas", "philippine", "manila", "cebu", "davao", "makati",
+    "europe", "europa", "emea", "apac", "canada", "australia", "new zealand", "germany", "alemania", "berlin",
+    "france", "francia", "paris", "portugal", "lisboa", "netherlands", "amsterdam", "ireland", "dublin",
+    "italy", "italia", "poland", "polonia", "switzerland", "india", "singapore", "spain", "espana", "madrid", "barcelona",
+    "mexico", "cdmx", "guadalajara", "monterrey", "colombia", "bogota", "chile", "santiago", "argentina", "buenos aires", "peru", "lima"
+  ];
+  if (hasWordMatch(loc, restrictedAreas) && (!isWorldwide || /\bonly\b|\bsolo\b|\bexclusiv/.test(loc))) return true;
+  const shortCodes = /\b(?:us|gb|ph|br|sp|rj|mx|co|cl|ar|es|de|fr|nl|ca|au)\b/i;
+  return !isWorldwide && loc.length <= 25 && shortCodes.test(loc);
+}
+
+/**
+ * Detecta restricciones de país/región en título, descripción o ubicación para garantizar acceso mundial.
+ * @param {string} title - Título de la vacante.
+ * @param {string} description - Descripción o requisitos.
+ * @param {string} location - Ubicación declarada.
+ * @return {boolean} True si la oferta limita la contratación a un país o región cerrada.
+ */
+function isRestrictedRegion(title, description, location) {
+  if (isRestrictedLocation(location)) return true;
+  const t = normalizeText(title || '');
+  const titleCountries = ["brasil", "brazil", "sao paulo", "rio de janeiro", "philippines", "filipinas", "manila", "cebu", "davao", "makati", "united kingdom", "reino unido", "england", "london", "united states", "estados unidos", "germany", "alemania", "australia", "portugal", "colombia", "argentina", "chile", "mexico", "canada"];
+  if (hasWordMatch(t, titleCountries)) return true;
+  if (/\bhome\s*office\s*(?:sp|rj|mg|brasil|brazil|br|ph|mx|cdmx)\b/i.test(t) || /(?:\(|\[|\/|-|\|)\s*(?:uk|gb|us|usa|ph|br|sp|rj|au|ca|de|eu|emea|apac|mx|co|cl|ar)\s*(?:\)|\]|$|\s+(?:only|remoto|remote))/i.test(t)) return true;
+
+  const full = normalizeText(`${title || ''} ${description || ''} ${location || ''}`);
+  const hardRestrictions = [
+    "united states only", "us only", "usa only", "only in the us", "us residents only", "us citizens only", "authorized to work in the united states",
+    "uk only", "only in the uk", "based in the uk", "residing in the uk", "right to work in the uk", "uk residents only", "united kingdom only",
+    "brazil only", "only in brazil", "based in brazil", "residir no brasil", "somente brasil", "exclusivo para brasil", "apenas brasil", "solo brasil", "regime clt", "contratacao clt", "home office sp", "home office rj",
+    "philippines only", "only in the philippines", "based in the philippines", "residents of the philippines", "ph only", "ph-based", "filipino only", "filipinos only",
+    "must reside in the us", "must reside in the uk", "must reside in canada", "must reside in europe", "must reside in brazil", "must reside in the philippines",
+    "must be based in the us", "must be based in the uk", "must be based in europe", "europe only", "eu only", "emea only", "apac only", "canada only", "australia only", "latam only"
+  ];
+  return hasWordMatch(full, hardRestrictions);
+}
+
+/**
+ * Filtra esquemas fraudulentos, empleos no remunerados, presenciales o con restricción geográfica por país/región.
  * @param {string} title - Título de la vacante.
  * @param {string} text - Descripción o requisitos opcionales.
+ * @param {string} location - Ubicación declarada opcional.
+ * @param {string} link - URL opcional de la oferta.
  * @return {boolean} True si el puesto debe ser excluido.
  */
-function isExcludedRole(title, text) {
+function isExcludedRole(title, text, location, link) {
   if (!title) return false;
-  if (isForeignLanguage(title, text || "")) return true;
-  if (isPresentialJob(title, text || "")) return true;
+  const combined = `${text || ""} ${location || ""}`;
+  if (isPresentialJob(title, combined)) return true;
+  if (isRestrictedRegion(title, text || "", location || "")) return true;
+  if (/himalayas\.app/i.test(link || "") && !/\b(?:worldwide|anywhere|work from anywhere|todo el mundo|cualquier parte del mundo)\b/i.test(`${title} ${text || ""}`)) return true;
   const normTitle = normalizeText(title);
   return ROLES_EXCLUIDOS.some(role => normTitle.includes(role));
 }
@@ -281,26 +385,40 @@ function detectLanguage(title, link, rawDesc) {
   return isEnDomain ? "Inglés" : "Español";
 }
 
+const CATEGORY_RULES = [
+  { name: "Asistencia Virtual", terms: ["data entry", "asistent", "agenda", "back office"] },
+  { name: "Entrenamiento de IA y Calidad de Datos", terms: ["ai trainer", "data annotator", "rlhf", "qa tester", "data quality"] },
+  { name: "DevOps y Cloud", terms: ["devops", "sre", "reliability", "cloud", "kubernetes", "azure", "aws", "weblogic", "architect", "sysadmin"] },
+  { name: "Ciberseguridad y Soporte TI", terms: ["cibersegur", "cybersecurity", "security", "soc analyst", "pentester", "audit", "soporte ti", "it support", "redes", "help desk"] },
+  { name: "Gestión de Proyectos y Operaciones", terms: ["project manager", "scrum master", "product owner", "product manager", "operations manager", "revops", "gestion de proyectos"] },
+  { name: "Recursos Humanos y Reclutamiento", terms: ["talent acquisition", "reclutad", "recruiter", "recruiting", "people operations", "hrbp", "recursos humanos", "human resources"] },
+  { name: "Salud y Telemedicina", terms: ["medical billing", "health coach", "telemedicin", "healthcare", "patient coordinator", "psicolog"] },
+  { name: "Legal y Cumplimiento", terms: ["paralegal", "contract manager", "compliance", "data privacy", "propiedad intelectual", "legal counsel"] },
+  { name: "Logística y Cadena de Suministro", terms: ["supply chain", "dispatcher", "procurement", "freight broker", "logist", "compras"] },
+  { name: "Bienes Raíces y Seguros", terms: ["real estate", "transaction coordinator", "claims adjuster", "bienes raices", "seguros", "insurance"] },
+  { name: "Ventas y SDR", terms: ["sdr", "bdr", "ventas", "sales", "closer", "comercial"] },
+  { name: "IA y Datos", test: t => t.includes("machine learning") || (t.includes("data") && !t.includes("data entry")) || /(?:^|[^a-z0-9])(?:ia|ai)(?:[^a-z0-9]|$)/.test(t) || t.includes("artificial") || t.includes("analytics") },
+  { name: "Desarrollo de Software", terms: ["develop", "software", "frontend", "backend", "programad", "full stack", "fullstack", "react", "python", "java", "node"] },
+  { name: "Diseño / Multimedia", terms: ["ui/ux", "diseno", "design", "video", "multimedia"] },
+  { name: "Marketing Digital", terms: ["marketing", "social media", "community", "seo", "ads", "copywriter"] },
+  { name: "Atención al Cliente", terms: ["soporte", "support", "customer", "atencion"] },
+  { name: "Finanzas y Contabilidad", terms: ["contab", "accountant", "factura", "cobranza", "finanz"] },
+  { name: "Educación", terms: ["tutor", "profesor", "teacher", "capacitad", "educa"] },
+  { name: "Traducción", terms: ["traduc", "translat", "biling", "interpre"] }
+];
+
 /**
- * Clasifica automáticamente el nicho de trabajo, incluyendo Tech, AI, Dev, Cloud y Ventas.
+ * Clasifica automáticamente el nicho de trabajo cubriendo todos los verticales del sistema.
  * @param {string} title - Título de la vacante.
  * @param {string} description - Requisitos o descripción del puesto.
  * @return {string} Nombre estandarizado de la categoría.
  */
 function detectCategory(title, description) {
   const t = normalizeText(`${title} ${description}`);
-  if (t.includes("data entry") || t.includes("asistent") || t.includes("agenda") || t.includes("back office")) return "Asistencia Virtual";
-  if (t.includes("devops") || t.includes("sre") || t.includes("reliability") || t.includes("cloud") || t.includes("kubernetes") || t.includes("azure") || t.includes("aws") || t.includes("weblogic") || t.includes("architect") || t.includes("sysadmin")) return "DevOps y Cloud";
-  if (t.includes("cibersegur") || t.includes("security") || t.includes("soporte ti") || t.includes("it support") || t.includes("redes") || t.includes("help desk")) return "Ciberseguridad y Soporte TI";
-  if (t.includes("sdr") || t.includes("bdr") || t.includes("ventas") || t.includes("sales") || t.includes("closer") || t.includes("comercial")) return "Ventas y SDR";
-  if (t.includes("machine learning") || (t.includes("data") && !t.includes("data entry")) || /(?:^|[^a-z0-9])(?:ia|ai)(?:[^a-z0-9]|$)/.test(t) || t.includes("artificial") || t.includes("analytics")) return "IA y Datos";
-  if (t.includes("develop") || t.includes("software") || t.includes("frontend") || t.includes("backend") || t.includes("programad") || t.includes("full stack") || t.includes("fullstack") || t.includes("react") || t.includes("python") || t.includes("java") || t.includes("node")) return "Desarrollo de Software";
-  if (t.includes("ui/ux") || t.includes("diseno") || t.includes("design") || t.includes("video") || t.includes("multimedia")) return "Diseño / Multimedia";
-  if (t.includes("marketing") || t.includes("social media") || t.includes("community") || t.includes("seo") || t.includes("ads") || t.includes("copywriter")) return "Marketing Digital";
-  if (t.includes("soporte") || t.includes("support") || t.includes("customer") || t.includes("atencion")) return "Atención al Cliente";
-  if (t.includes("contab") || t.includes("accountant") || t.includes("factura") || t.includes("cobranza") || t.includes("finanz")) return "Finanzas y Contabilidad";
-  if (t.includes("tutor") || t.includes("profesor") || t.includes("teacher") || t.includes("capacitad") || t.includes("educa")) return "Educación";
-  if (t.includes("traduc") || t.includes("translat") || t.includes("biling") || t.includes("interpre")) return "Traducción";
+  for (let i = 0; i < CATEGORY_RULES.length; i++) {
+    const rule = CATEGORY_RULES[i];
+    if (rule.test ? rule.test(t) : rule.terms.some(term => t.includes(term))) return rule.name;
+  }
   return "General";
 }
 

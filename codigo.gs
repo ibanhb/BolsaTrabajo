@@ -1,7 +1,7 @@
 // ========================================================
 // SISTEMA AUTOMATIZADO DE CURADURÍA Y BOLSA DE EMPLEO
 // ARCHIVO MAESTRO DE PRODUCCIÓN (codigo.gs)
-// Versión: 2.6.5 - Senior Engineering Architecture
+// Versión: 2.7.3 - Senior Engineering Architecture
 // Generado automáticamente a partir de los módulos en src/
 // ========================================================
 
@@ -9,12 +9,12 @@
 // MÓDULO: CONFIGURACIÓN GENERAL DEL SISTEMA (Config.gs)
 // ========================================================
 
-const VERSION_SISTEMA = "2.6.5";
+const VERSION_SISTEMA = "2.7.3";
 const DIAS_MAXIMOS_FEEDS = 7; // Ingesta de feeds y Gmail: analiza solo vacantes de los últimos 7 días
 const DIAS_MAXIMOS_PORTAL = 15; // Portal Web: muestra ofertas de hasta 15 días y luego se ocultan
 const DIAS_MAXIMOS = DIAS_MAXIMOS_PORTAL; // Compatibilidad retroactiva
-const MAX_ENRICH_CANDIDATES = 30; // Máximo de vacantes candidatas enviadas a curaduría
-const MAX_DEEP_FETCH = 8; // Tope de URLs a inspeccionar vía Deep Fetch HTML
+const MAX_ENRICH_CANDIDATES = 75; // Máximo de vacantes candidatas priorizadas para curaduría
+const MAX_DEEP_FETCH = 12; // Tope de URLs a inspeccionar vía Deep Fetch HTML
 const GEMINI_BATCH_SIZE = 15; // Lote por petición paralela a Gemini
 const FILTRAR_SOLO_ESPANOL = false; // Permite vacantes en español y en inglés elegibles para LATAM
 
@@ -22,9 +22,13 @@ const FILTRAR_SOLO_ESPANOL = false; // Permite vacantes en español y en inglés
 const RSS_FEEDS = [
   "https://jobicy.com/jobs/feed",
   "https://weworkremotely.com/remote-jobs.rss",
+  "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+  "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss",
+  "https://weworkremotely.com/categories/remote-design-jobs.rss",
+  "https://weworkremotely.com/categories/remote-product-jobs.rss",
+  "https://weworkremotely.com/categories/remote-management-and-finance-jobs.rss",
   "https://weworkremotely.com/categories/remote-customer-support-jobs.rss",
   "https://weworkremotely.com/categories/remote-sales-and-marketing-jobs.rss",
-  "https://himalayas.app/jobs/rss",
   "https://findjobit.com/rss-feed",
   "https://jobs.wordpress.net/feed/",
   "https://www.freelancer.com/rss.xml",
@@ -34,7 +38,7 @@ const RSS_FEEDS = [
 
 // Endpoints estructurados (JSON APIs)
 const JSON_FEEDS = [
-  { name: "Remotive", url: "https://remotive.com/api/remote-jobs?limit=50" },
+  { name: "Remotive", url: "https://remotive.com/api/remote-jobs?limit=100" },
   { name: "RemoteOK", url: "https://remoteok.com/api" },
   { name: "GetOnBoard", url: "https://www.getonbrd.com/api/v0/categories/operations-admin/jobs" },
   { name: "GetOnBoard", url: "https://www.getonbrd.com/api/v0/categories/digital-marketing/jobs" },
@@ -50,7 +54,7 @@ const ACTIVAR_GMAIL = true;
 const GMAIL_LABEL_NAME = "ofertas de empleo";
 const GMAIL_SEARCH_QUERY = `(label:"${GMAIL_LABEL_NAME}" OR label:ofertas-de-empleo) newer_than:${DIAS_MAXIMOS_FEEDS}d`;
 
-// Palabras clave de nichos de teletrabajo (incluye Tech, Dev, AI, Cloud, SDR y tradicionales)
+// Palabras clave de los 18 nichos permitidos (sincronizado con GeminiService.gs)
 const PALABRAS_CLAVE = [
   "asistente virtual", "virtual assistant", "data entry", "captura de datos", "gestion de agenda",
   "back office", "executive assistant", "auxiliar administrativo", "atencion a clientes",
@@ -64,7 +68,15 @@ const PALABRAS_CLAVE = [
   "software", "developer", "desarrollador", "programador", "engineer", "ingeniero",
   "frontend", "backend", "fullstack", "full stack", "react", "node", "python", "javascript",
   "devops", "cloud", "aws", "azure", "gcp", "kubernetes", "docker", "sre", "sysadmin",
-  "machine learning", "ia ", " ai", "data science", "data analyst", "ciberseguridad", "qa"
+  "machine learning", "ia ", " ai", "data science", "data analyst", "ciberseguridad", "qa",
+  "project manager", "scrum master", "product owner", "product manager", "operations manager", "revops",
+  "talent acquisition", "reclutador", "recruiter", "recruiting", "people operations", "hrbp", "recursos humanos", "human resources",
+  "medical billing", "health coach", "telemedicina", "telemedicine", "healthcare", "patient coordinator", "psicologo",
+  "paralegal", "contract manager", "compliance", "data privacy", "propiedad intelectual", "legal counsel",
+  "ai trainer", "ai training", "data annotator", "rlhf", "qa tester", "data quality",
+  "supply chain", "dispatcher", "procurement", "freight broker", "logistica", "compras",
+  "soc analyst", "pentester", "information security", "cybersecurity", "auditoria", "auditor",
+  "real estate", "transaction coordinator", "claims adjuster", "bienes raices", "seguros", "insurance"
 ];
 
 // Exclusión de fraudes, empleos no remunerados y oficios físicos no teletrabajables
@@ -128,13 +140,54 @@ function normalizeText(text) {
 }
 
 /**
- * Detecta si el texto está redactado en un idioma no objetivo (neerlandés, alemán, francés).
+ * Detecta si el texto está redactado en portugués o exige portugués como idioma principal.
+ * @param {string} rawText - Texto original sin normalizar (conserva ã, õ, ç).
+ * @param {string} paddedNorm - Texto normalizado con espacios delimitadores.
+ * @return {boolean} True si contiene marcadores inequívocos de portugués.
+ */
+function hasPortugueseMarkers(rawText, paddedNorm) {
+  if (/[ãõ]|ç[aãõo]/i.test(rawText)) return true;
+  const ptMarkers = [
+    " vaga ", " vagas ", " desenvolvedor ", " desenvolvedora ", " atendimento ", " estagio ",
+    " estagiario ", " estagiaria ", " voce ", " nao ", " tambem ", " sao paulo ", " rio de janeiro ",
+    " belo horizonte ", " porto alegre ", " florianopolis ", " trabalhar com ", " atuar como ",
+    " experiencia com ", " conhecimento em ", " candidatar ", " inscreva ", " procuramos um ",
+    " procuramos uma ", " buscamos um ", " buscamos uma ", " para uma ", " em uma ", " regime pj ",
+    " contratacao pj ", " inicio imediato ", " segunda a sexta ", " fluent in portuguese",
+    " native portuguese", " portuguese speaker", " lingua portuguesa",
+    " infraestrutura ", " executivo ", " executiva ", " de contas ", " pleno ", " plena ",
+    " vendas ", " suporte ", " projetos ", " de dados ", " engenheiro ", " engenheira ",
+    " engenharia ", " desenvolvimento ", " servicos ", " home office sp ", " home office rj "
+  ];
+  return ptMarkers.some(m => paddedNorm.includes(m));
+}
+
+/**
+ * Detecta si el texto está redactado en filipino / tagalog o exige dicho idioma.
+ * @param {string} paddedNorm - Texto normalizado con espacios delimitadores.
+ * @return {boolean} True si contiene marcadores de filipino / tagalog.
+ */
+function hasFilipinoMarkers(paddedNorm) {
+  const tlMarkers = [
+    " trabaho ", " naghahanap ", " kailangan ", " marunong ", " magaling ", " empleyado ",
+    " sahod ", " suweldo ", " pilipinas ", " tagalog ", " taglish ", " kabayan ", " sa bahay ",
+    " mag apply ", " mag-apply ", " para sa ", " mabilis na ", " karaniwang ", " bilang ",
+    " aming ", " iyong ", " ikaw ", " namin ", " lahat ", " lamang ", " meron ", " salamat ",
+    " fluent in tagalog", " tagalog speaker", " native tagalog", " filipino only", " filipinos only"
+  ];
+  return tlMarkers.some(m => paddedNorm.includes(m));
+}
+
+/**
+ * Detecta si el texto está redactado en un idioma no objetivo (portugués, filipino, neerlandés, alemán, francés).
  * @param {string} title - Título del puesto.
  * @param {string} text - Descripción o requisitos del puesto.
  * @return {boolean} True si contiene marcadores de idiomas extranjeros no admitidos.
  */
 function isForeignLanguage(title, text) {
-  const full = " " + normalizeText(`${title} ${text || ''}`) + " ";
+  const raw = `${title || ''} ${text || ''}`;
+  const full = " " + normalizeText(raw) + " ";
+  if (hasPortugueseMarkers(raw, full) || hasFilipinoMarkers(full)) return true;
   const foreignMarkers = [
     " voor ", " gezocht ", " vacature ", " medewerker ", " beheerder ", " ontwikkelaar ",
     " stagiair ", " ervaring ", " solliciteer ", " functie ", " voltijds ", " deeltijds ",
@@ -295,15 +348,78 @@ function isTrustedRemoteSource(sourceName, link) {
 }
 
 /**
- * Filtra esquemas fraudulentos, empleos no remunerados, presenciales o idiomas no admitidos.
+ * Detecta si un texto o campo de ubicación confirma explícitamente alcance mundial (Worldwide/Anywhere).
+ * @param {string} text - Ubicación o metadato a evaluar.
+ * @return {boolean} True si indica explícitamente trabajo desde cualquier lugar del mundo.
+ */
+function isWorldwideText(text) {
+  const norm = normalizeText(text || '');
+  return ["global", "worldwide", "anywhere", "work from anywhere", "todo el mundo", "cualquier parte del mundo", "sin restriccion"].some(w => norm.includes(w));
+}
+
+/**
+ * Evalúa si la ubicación restringe la oferta a un país, ciudad o región cerrada (solo admite Global / Worldwide / Anywhere).
+ * @param {string} location - Ubicación declarada en la oferta.
+ * @return {boolean} True si exige residir en un país o región específica.
+ */
+function isRestrictedLocation(location) {
+  const loc = normalizeText(stripSyntheticRemoteText(location || ''));
+  if (!loc) return false;
+  const isWorldwide = isWorldwideText(loc);
+  const restrictedAreas = [
+    "uk", "gb", "united kingdom", "reino unido", "great britain", "england", "scotland", "wales", "london", "londres",
+    "usa", "united states", "estados unidos", "eeuu", "us only", "north america", "latam", "latin america", "latinoamerica",
+    "brazil", "brasil", "sao paulo", "rio de janeiro", "philippines", "filipinas", "philippine", "manila", "cebu", "davao", "makati",
+    "europe", "europa", "emea", "apac", "canada", "australia", "new zealand", "germany", "alemania", "berlin",
+    "france", "francia", "paris", "portugal", "lisboa", "netherlands", "amsterdam", "ireland", "dublin",
+    "italy", "italia", "poland", "polonia", "switzerland", "india", "singapore", "spain", "espana", "madrid", "barcelona",
+    "mexico", "cdmx", "guadalajara", "monterrey", "colombia", "bogota", "chile", "santiago", "argentina", "buenos aires", "peru", "lima"
+  ];
+  if (hasWordMatch(loc, restrictedAreas) && (!isWorldwide || /\bonly\b|\bsolo\b|\bexclusiv/.test(loc))) return true;
+  const shortCodes = /\b(?:us|gb|ph|br|sp|rj|mx|co|cl|ar|es|de|fr|nl|ca|au)\b/i;
+  return !isWorldwide && loc.length <= 25 && shortCodes.test(loc);
+}
+
+/**
+ * Detecta restricciones de país/región en título, descripción o ubicación para garantizar acceso mundial.
+ * @param {string} title - Título de la vacante.
+ * @param {string} description - Descripción o requisitos.
+ * @param {string} location - Ubicación declarada.
+ * @return {boolean} True si la oferta limita la contratación a un país o región cerrada.
+ */
+function isRestrictedRegion(title, description, location) {
+  if (isRestrictedLocation(location)) return true;
+  const t = normalizeText(title || '');
+  const titleCountries = ["brasil", "brazil", "sao paulo", "rio de janeiro", "philippines", "filipinas", "manila", "cebu", "davao", "makati", "united kingdom", "reino unido", "england", "london", "united states", "estados unidos", "germany", "alemania", "australia", "portugal", "colombia", "argentina", "chile", "mexico", "canada"];
+  if (hasWordMatch(t, titleCountries)) return true;
+  if (/\bhome\s*office\s*(?:sp|rj|mg|brasil|brazil|br|ph|mx|cdmx)\b/i.test(t) || /(?:\(|\[|\/|-|\|)\s*(?:uk|gb|us|usa|ph|br|sp|rj|au|ca|de|eu|emea|apac|mx|co|cl|ar)\s*(?:\)|\]|$|\s+(?:only|remoto|remote))/i.test(t)) return true;
+
+  const full = normalizeText(`${title || ''} ${description || ''} ${location || ''}`);
+  const hardRestrictions = [
+    "united states only", "us only", "usa only", "only in the us", "us residents only", "us citizens only", "authorized to work in the united states",
+    "uk only", "only in the uk", "based in the uk", "residing in the uk", "right to work in the uk", "uk residents only", "united kingdom only",
+    "brazil only", "only in brazil", "based in brazil", "residir no brasil", "somente brasil", "exclusivo para brasil", "apenas brasil", "solo brasil", "regime clt", "contratacao clt", "home office sp", "home office rj",
+    "philippines only", "only in the philippines", "based in the philippines", "residents of the philippines", "ph only", "ph-based", "filipino only", "filipinos only",
+    "must reside in the us", "must reside in the uk", "must reside in canada", "must reside in europe", "must reside in brazil", "must reside in the philippines",
+    "must be based in the us", "must be based in the uk", "must be based in europe", "europe only", "eu only", "emea only", "apac only", "canada only", "australia only", "latam only"
+  ];
+  return hasWordMatch(full, hardRestrictions);
+}
+
+/**
+ * Filtra esquemas fraudulentos, empleos no remunerados, presenciales o con restricción geográfica por país/región.
  * @param {string} title - Título de la vacante.
  * @param {string} text - Descripción o requisitos opcionales.
+ * @param {string} location - Ubicación declarada opcional.
+ * @param {string} link - URL opcional de la oferta.
  * @return {boolean} True si el puesto debe ser excluido.
  */
-function isExcludedRole(title, text) {
+function isExcludedRole(title, text, location, link) {
   if (!title) return false;
-  if (isForeignLanguage(title, text || "")) return true;
-  if (isPresentialJob(title, text || "")) return true;
+  const combined = `${text || ""} ${location || ""}`;
+  if (isPresentialJob(title, combined)) return true;
+  if (isRestrictedRegion(title, text || "", location || "")) return true;
+  if (/himalayas\.app/i.test(link || "") && !/\b(?:worldwide|anywhere|work from anywhere|todo el mundo|cualquier parte del mundo)\b/i.test(`${title} ${text || ""}`)) return true;
   const normTitle = normalizeText(title);
   return ROLES_EXCLUIDOS.some(role => normTitle.includes(role));
 }
@@ -393,26 +509,40 @@ function detectLanguage(title, link, rawDesc) {
   return isEnDomain ? "Inglés" : "Español";
 }
 
+const CATEGORY_RULES = [
+  { name: "Asistencia Virtual", terms: ["data entry", "asistent", "agenda", "back office"] },
+  { name: "Entrenamiento de IA y Calidad de Datos", terms: ["ai trainer", "data annotator", "rlhf", "qa tester", "data quality"] },
+  { name: "DevOps y Cloud", terms: ["devops", "sre", "reliability", "cloud", "kubernetes", "azure", "aws", "weblogic", "architect", "sysadmin"] },
+  { name: "Ciberseguridad y Soporte TI", terms: ["cibersegur", "cybersecurity", "security", "soc analyst", "pentester", "audit", "soporte ti", "it support", "redes", "help desk"] },
+  { name: "Gestión de Proyectos y Operaciones", terms: ["project manager", "scrum master", "product owner", "product manager", "operations manager", "revops", "gestion de proyectos"] },
+  { name: "Recursos Humanos y Reclutamiento", terms: ["talent acquisition", "reclutad", "recruiter", "recruiting", "people operations", "hrbp", "recursos humanos", "human resources"] },
+  { name: "Salud y Telemedicina", terms: ["medical billing", "health coach", "telemedicin", "healthcare", "patient coordinator", "psicolog"] },
+  { name: "Legal y Cumplimiento", terms: ["paralegal", "contract manager", "compliance", "data privacy", "propiedad intelectual", "legal counsel"] },
+  { name: "Logística y Cadena de Suministro", terms: ["supply chain", "dispatcher", "procurement", "freight broker", "logist", "compras"] },
+  { name: "Bienes Raíces y Seguros", terms: ["real estate", "transaction coordinator", "claims adjuster", "bienes raices", "seguros", "insurance"] },
+  { name: "Ventas y SDR", terms: ["sdr", "bdr", "ventas", "sales", "closer", "comercial"] },
+  { name: "IA y Datos", test: t => t.includes("machine learning") || (t.includes("data") && !t.includes("data entry")) || /(?:^|[^a-z0-9])(?:ia|ai)(?:[^a-z0-9]|$)/.test(t) || t.includes("artificial") || t.includes("analytics") },
+  { name: "Desarrollo de Software", terms: ["develop", "software", "frontend", "backend", "programad", "full stack", "fullstack", "react", "python", "java", "node"] },
+  { name: "Diseño / Multimedia", terms: ["ui/ux", "diseno", "design", "video", "multimedia"] },
+  { name: "Marketing Digital", terms: ["marketing", "social media", "community", "seo", "ads", "copywriter"] },
+  { name: "Atención al Cliente", terms: ["soporte", "support", "customer", "atencion"] },
+  { name: "Finanzas y Contabilidad", terms: ["contab", "accountant", "factura", "cobranza", "finanz"] },
+  { name: "Educación", terms: ["tutor", "profesor", "teacher", "capacitad", "educa"] },
+  { name: "Traducción", terms: ["traduc", "translat", "biling", "interpre"] }
+];
+
 /**
- * Clasifica automáticamente el nicho de trabajo, incluyendo Tech, AI, Dev, Cloud y Ventas.
+ * Clasifica automáticamente el nicho de trabajo cubriendo todos los verticales del sistema.
  * @param {string} title - Título de la vacante.
  * @param {string} description - Requisitos o descripción del puesto.
  * @return {string} Nombre estandarizado de la categoría.
  */
 function detectCategory(title, description) {
   const t = normalizeText(`${title} ${description}`);
-  if (t.includes("data entry") || t.includes("asistent") || t.includes("agenda") || t.includes("back office")) return "Asistencia Virtual";
-  if (t.includes("devops") || t.includes("sre") || t.includes("reliability") || t.includes("cloud") || t.includes("kubernetes") || t.includes("azure") || t.includes("aws") || t.includes("weblogic") || t.includes("architect") || t.includes("sysadmin")) return "DevOps y Cloud";
-  if (t.includes("cibersegur") || t.includes("security") || t.includes("soporte ti") || t.includes("it support") || t.includes("redes") || t.includes("help desk")) return "Ciberseguridad y Soporte TI";
-  if (t.includes("sdr") || t.includes("bdr") || t.includes("ventas") || t.includes("sales") || t.includes("closer") || t.includes("comercial")) return "Ventas y SDR";
-  if (t.includes("machine learning") || (t.includes("data") && !t.includes("data entry")) || /(?:^|[^a-z0-9])(?:ia|ai)(?:[^a-z0-9]|$)/.test(t) || t.includes("artificial") || t.includes("analytics")) return "IA y Datos";
-  if (t.includes("develop") || t.includes("software") || t.includes("frontend") || t.includes("backend") || t.includes("programad") || t.includes("full stack") || t.includes("fullstack") || t.includes("react") || t.includes("python") || t.includes("java") || t.includes("node")) return "Desarrollo de Software";
-  if (t.includes("ui/ux") || t.includes("diseno") || t.includes("design") || t.includes("video") || t.includes("multimedia")) return "Diseño / Multimedia";
-  if (t.includes("marketing") || t.includes("social media") || t.includes("community") || t.includes("seo") || t.includes("ads") || t.includes("copywriter")) return "Marketing Digital";
-  if (t.includes("soporte") || t.includes("support") || t.includes("customer") || t.includes("atencion")) return "Atención al Cliente";
-  if (t.includes("contab") || t.includes("accountant") || t.includes("factura") || t.includes("cobranza") || t.includes("finanz")) return "Finanzas y Contabilidad";
-  if (t.includes("tutor") || t.includes("profesor") || t.includes("teacher") || t.includes("capacitad") || t.includes("educa")) return "Educación";
-  if (t.includes("traduc") || t.includes("translat") || t.includes("biling") || t.includes("interpre")) return "Traducción";
+  for (let i = 0; i < CATEGORY_RULES.length; i++) {
+    const rule = CATEGORY_RULES[i];
+    if (rule.test ? rule.test(t) : rule.terms.some(term => t.includes(term))) return rule.name;
+  }
   return "General";
 }
 
@@ -560,16 +690,33 @@ function executeConcurrentRequests(requests, allowRetry) {
 }
 
 /**
+ * Extrae metadatos regionales o de restricción geográfica en RSS/Atom incluyendo etiquetas con namespace XML.
+ */
+function extractRssRegionTags(item) {
+  const vals = [];
+  if (typeof item.getChildren === 'function') {
+    item.getChildren().forEach(c => {
+      if (/region|location|restriction|country|anywhere/i.test(c.getName() || '')) {
+        const txt = String(c.getText() || '').trim();
+        if (txt) vals.push(txt);
+      }
+    });
+  }
+  return Array.from(new Set(vals)).join(', ');
+}
+
+/**
  * Extrae los campos básicos de un nodo de feed RSS o Atom.
  */
 function extractRssNodeData(item, isAtom, ns) {
+  const region = extractRssRegionTags(item);
   if (isAtom) {
     const titleEl = ns ? item.getChild('title', ns) : item.getChild('title');
     const linkEl = ns ? item.getChild('link', ns) : item.getChild('link');
     const pubEl = ns ? (item.getChild('published', ns) || item.getChild('updated', ns)) : (item.getChild('published') || item.getChild('updated'));
     const descEl = ns ? (item.getChild('summary', ns) || item.getChild('content', ns)) : (item.getChild('summary') || item.getChild('content'));
     const href = linkEl && linkEl.getAttribute('href') ? linkEl.getAttribute('href').getValue() : (linkEl ? linkEl.getText() : '');
-    return { title: titleEl ? titleEl.getText() : '', link: href, date: pubEl ? pubEl.getText() : '', desc: descEl ? descEl.getText() : '' };
+    return { title: titleEl ? titleEl.getText() : '', link: href, date: pubEl ? pubEl.getText() : '', desc: descEl ? descEl.getText() : '', region };
   }
   const guid = item.getChild('guid');
   const guidLink = guid && guid.getText().startsWith('http') ? guid.getText() : '';
@@ -577,7 +724,8 @@ function extractRssNodeData(item, isAtom, ns) {
     title: item.getChildText('title') || '',
     link: item.getChildText('link') || guidLink,
     date: item.getChildText('pubDate') || item.getChildText('date') || '',
-    desc: item.getChildText('description') || ''
+    desc: item.getChildText('description') || '',
+    region: region || item.getChildText('region') || item.getChildText('location') || ''
   };
 }
 
@@ -588,23 +736,20 @@ function processSingleRssItem(item, isAtom, ns, existingLinks, dateMap) {
   const data = extractRssNodeData(item, isAtom, ns);
   const link = (data.link || '').trim();
   const fullDesc = data.desc.replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
-  if (!link || existingLinks.has(link) || isExcludedRole(data.title, fullDesc)) return null;
+  if (!link || existingLinks.has(link) || isExcludedRole(data.title, fullDesc, data.region, link)) return null;
 
   const fecha = normalizeDate(data.date);
   if (!isRecentDate(fecha, DIAS_MAXIMOS_FEEDS)) return null;
+  if (!isConfirmedRemote(data.title, fullDesc, data.region, link)) return null;
 
-  if (!isConfirmedRemote(data.title, fullDesc, '', link)) return null;
-
+  const ww = isWorldwideText(`${data.region} ${data.title} ${fullDesc}`);
   dateMap.set(link, fecha);
   return {
-    title: data.title,
-    link: link,
-    fechaPublicacion: fecha,
-    modalidad: "Remoto",
-    location: 'LATAM / Remoto',
+    title: data.title, link, fechaPublicacion: fecha, modalidad: "Remoto",
+    location: ww ? (data.region || 'Global / Remoto') : '',
+    worldwideConfirmed: ww,
     description: fullDesc.substring(0, 1800),
-    idioma: detectLanguage(data.title, link, fullDesc),
-    source: "RSS"
+    idioma: detectLanguage(data.title, link, fullDesc), source: "RSS"
   };
 }
 
@@ -623,7 +768,7 @@ function parseRssResponse(urlFeed, response, existingLinks, dateMap) {
     const isAtom = root.getName().toLowerCase() === 'feed';
     const items = isAtom ? (ns ? root.getChildren('entry', ns) : root.getChildren('entry')) : (root.getChild('channel') ? root.getChild('channel').getChildren('item') : []);
 
-    items.slice(0, 40).forEach(item => {
+    items.slice(0, 100).forEach(item => {
       const job = processSingleRssItem(item, isAtom, ns, existingLinks, dateMap);
       if (job) vacantes.push(job);
     });
@@ -634,7 +779,7 @@ function parseRssResponse(urlFeed, response, existingLinks, dateMap) {
 }
 
 /**
- * Determina modalidad remota estricta: null si presencial o mixta sin indicio, 'Remoto' si confirmada, '' si dedicada.
+ * Determina modalidad remota estricta: null si presencial o mixta sin indicio, 'Remoto' si confirmada.
  */
 function resolveJsonRemoteModality(job, fuente, title, fullDesc, loc) {
   const attrs = job.attributes || {};
@@ -654,26 +799,24 @@ function mapSingleJsonJob(job, fuente, existingLinks, dateMap) {
   const link = String(job.url || (job.links && job.links.public_url) || '').trim();
   const title = String(job.title || job.position || (job.attributes && job.attributes.title) || '');
   const rawDesc = String(job.description || (job.attributes && job.attributes.description) || '').replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
-  if (!link || existingLinks.has(link) || isExcludedRole(title, rawDesc)) return null;
+  const rawLoc = String(job.candidate_required_location || job.location || '').trim();
+  if (!link || existingLinks.has(link) || isExcludedRole(title, rawDesc, rawLoc, link)) return null;
 
   const rawDate = job.publication_date || job.date || job.created_at || job.epoch || (job.attributes && (job.attributes.published_at || job.attributes.created_at));
   const fecha = normalizeDate(rawDate);
   if (!isRecentDate(fecha, DIAS_MAXIMOS_FEEDS)) return null;
 
-  const rawLoc = job.candidate_required_location || job.location || '';
   const modalidad = resolveJsonRemoteModality(job, fuente, title, rawDesc, rawLoc);
   if (modalidad === null) return null;
 
+  const ww = isWorldwideText(`${rawLoc} ${title} ${rawDesc}`) || (fuente.name === 'RemoteOK' && !rawLoc);
   dateMap.set(link, fecha);
   return {
-    title,
-    link,
-    fechaPublicacion: fecha,
-    modalidad,
-    location: rawLoc || 'LATAM / Remoto',
+    title, link, fechaPublicacion: fecha, modalidad,
+    location: rawLoc || (ww ? 'Global / Remoto' : ''),
+    worldwideConfirmed: ww,
     description: rawDesc.substring(0, 1800),
-    idioma: detectLanguage(title, link, rawDesc),
-    source: fuente.name
+    idioma: detectLanguage(title, link, rawDesc), source: fuente.name
   };
 }
 
@@ -688,7 +831,7 @@ function parseJsonResponse(fuente, response, existingLinks, dateMap) {
     const json = JSON.parse(response.getContentText());
     const rawJobs = json.jobs || json.data || (Array.isArray(json) ? json.slice(1) : []);
 
-    rawJobs.slice(0, 35).forEach(job => {
+    rawJobs.slice(0, 100).forEach(job => {
       const item = mapSingleJsonJob(job, fuente, existingLinks, dateMap);
       if (item) vacantes.push(item);
     });
@@ -755,12 +898,12 @@ function mapEmailAiJobs(items, fecha, existingLinks, dateMap) {
     const desc = String(item.descripcion || "").trim();
     const loc = String(item.ubicacion || "").trim();
     if (!title || !/^https?:\/\//i.test(link) || existingLinks.has(link)) return;
-    if (isExcludedRole(title, `${desc} ${loc}`) || item.es_remoto_confirmado === false) return;
+    if (isExcludedRole(title, desc, loc, link) || item.es_remoto_confirmado === false) return;
     if (!isConfirmedRemote(title, desc, loc, link)) return;
     dateMap.set(link, fecha);
     result.push({
       title, company: String(item.empresa || "").trim(), link, fechaPublicacion: fecha,
-      modalidad: "Remoto", location: loc || "LATAM / Remoto",
+      modalidad: "Remoto", location: loc || "Global / Remoto",
       description: desc.substring(0, 1200), idioma: detectLanguage(title, link, desc), source: "Correo / Gmail"
     });
   });
@@ -774,8 +917,8 @@ function extractEmailJobsWithAi(subject, sender, fecha, structuredText, existing
   const apiKey = typeof getGeminiApiKey === "function" ? getGeminiApiKey() : "";
   if (!apiKey || !structuredText || !structuredText.includes("[URL:")) return null;
   const prompt = [
-    "Extrae ÚNICAMENTE vacantes reales y 100% REMOTAS del correo; incluye el indicio remoto en ubicacion o descripcion.",
-    "Ignora botones UI ('Ver empleos', logos) y DESCARTA todo empleo local, presencial, híbrido o sin confirmación remota.",
+    "Extrae ÚNICAMENTE vacantes 100% REMOTAS accesibles desde CUALQUIER PARTE DEL MUNDO (sin restricción de país ni presencialidad); pon ubicacion: 'Global / Remoto'.",
+    "Se prefiere Español, pero admite cualquier idioma si es remoto global; ignora botones UI y descarta empleos locales, híbridos o limitados a un solo país.",
     `Asunto: ${subject} | Remitente: ${sender}\nContenido:\n${structuredText}`
   ].join("\n\n");
   const schema = {
@@ -858,7 +1001,7 @@ function buildHtmlJobMatch(match, htmlBody, subject, fecha, existingLinks, dateM
   dateMap.set(url, fecha);
   return {
     title: texto, link: url, fechaPublicacion: fecha, modalidad: "Remoto",
-    location: 'LATAM / Remoto',
+    location: 'Global / Remoto',
     description: snippet.length > 25 ? `Detalle: ${snippet.substring(0, 450)}` : `Oferta vía correo: ${texto}`,
     idioma: detectLanguage(texto, url, snippet), source: "Correo / Gmail"
   };
@@ -900,7 +1043,7 @@ function extractPlainTextJob(plainBody, subject, sender, fecha, existingLinks, d
   dateMap.set(link, fecha);
 
   return [{
-    title: subject, link: link, fechaPublicacion: fecha, modalidad: "Remoto", location: 'LATAM / Remoto',
+    title: subject, link: link, fechaPublicacion: fecha, modalidad: "Remoto", location: 'Global / Remoto',
     description: `Contacto: ${sender}. ${plainBody.substring(0, 600).replace(/\s+/g, ' ')}`,
     idioma: detectLanguage(subject, link, plainBody), source: "Correo / Gmail"
   }];
@@ -932,6 +1075,15 @@ function findJobPostingNode(parsed) {
 }
 
 /**
+ * Extrae países o regiones requeridas desde applicantLocationRequirements en JSON-LD.
+ */
+function extractApplicantLocation(reqLoc) {
+  if (!reqLoc) return '';
+  if (Array.isArray(reqLoc)) return reqLoc.map(r => (typeof r === 'string' ? r : r && r.name) || '').filter(Boolean).join(', ');
+  return typeof reqLoc === 'string' ? reqLoc : String(reqLoc.name || '');
+}
+
+/**
  * Extrae metadatos estructurados de un nodo schema.org/JobPosting.
  * @param {Object} node - Objeto JobPosting válido.
  * @return {Object} Campos normalizados de la vacante.
@@ -944,6 +1096,7 @@ function parseJobPostingNode(node) {
   const locObj = Array.isArray(node.jobLocation) ? node.jobLocation[0] : node.jobLocation;
   const addr = locObj && locObj.address ? locObj.address : {};
   const place = [addr.addressLocality, addr.addressRegion, addr.addressCountry].filter(Boolean).join(', ');
+  const applicantLoc = extractApplicantLocation(node.applicantLocationRequirements);
   const desc = String(node.description || '').replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
   const salary = node.baseSalary && node.baseSalary.value ? `${node.baseSalary.value.value || node.baseSalary.value} ${node.baseSalary.currency || ''}`.trim() : '';
 
@@ -952,7 +1105,7 @@ function parseJobPostingNode(node) {
     company: company.trim(),
     isTelecommute,
     hasPhysicalLocation: Boolean(place && !isTelecommute),
-    location: place,
+    location: applicantLoc || place,
     description: salary ? `Sueldo: ${salary}. ${desc}` : desc
   };
 }
@@ -984,16 +1137,16 @@ function extractJobPostingJsonLd(html) {
  * @param {string} html - Código HTML de la vacante.
  * @return {string} Extracto textual limpio hasta 1800 caracteres.
  */
-function extractCleanPageText(html) {
+function extractCleanPageText(html, maxLen) {
   if (!html) return '';
   const cleaned = html
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<(?:nav|header|footer)[\s\S]*?<\/(?:nav|header|footer)>/gi, ' ')
+    .replace(/<(?:nav|footer)[\s\S]*?<\/(?:nav|footer)>/gi, ' ')
     .replace(/<[^>]*>?/gm, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return cleaned.substring(0, 1800);
+  return cleaned.substring(0, maxLen || 2200);
 }
 
 /**
@@ -1004,12 +1157,15 @@ function extractCleanPageText(html) {
  */
 function applyEnrichmentToJob(job, html) {
   const ld = extractJobPostingJsonLd(html);
-  const pageText = ld ? ld.description : extractCleanPageText(html);
+  const fullHtmlText = html ? extractCleanPageText(html, 15000) : '';
+  const pageText = ld ? ld.description : fullHtmlText.substring(0, 2200);
   const fullDesc = pageText && pageText.length > (job.description || '').length ? pageText : (job.description || '');
   const title = (ld && ld.title) ? ld.title : job.title;
   const company = (ld && ld.company) ? ld.company : (job.company || '');
 
-  if (isExcludedRole(title, fullDesc)) return null;
+  const finalLoc = (ld && ld.location) ? ld.location : job.location;
+  const rawScan = `${fullDesc} ${fullHtmlText}`;
+  if (isExcludedRole(title, rawScan, finalLoc, job.link)) return null;
   const remoteConfirmed = (ld && ld.isTelecommute) || hasRemoteIndications(title, fullDesc, job.location);
   if (ld && ld.hasPhysicalLocation && !remoteConfirmed) return null;
   if (!isTrustedRemoteSource(job.source, job.link) && !remoteConfirmed) return null;
@@ -1019,7 +1175,7 @@ function applyEnrichmentToJob(job, html) {
     title,
     company,
     modalidad: 'Remoto',
-    location: job.location || 'LATAM / Remoto',
+    location: job.location || 'Global / Remoto',
     description: fullDesc.substring(0, 1800)
   };
 }
@@ -1034,7 +1190,7 @@ function needsDeepFetch(job) {
   const u = job.link.toLowerCase();
   const skipDomains = ['linkedin.com', 'indeed.', 'glassdoor.', 'computrabajo.', 'occ.com.mx', 'remoteok.com', 'weworkremotely.com', 'jobicy.com'];
   if (skipDomains.some(d => u.includes(d))) return false;
-  return job.source === 'Correo / Gmail' || (job.description || '').length < 250;
+  return job.source === 'Correo / Gmail' || u.includes('himalayas.app') || !job.worldwideConfirmed || (job.description || '').length < 250;
 }
 
 /**
@@ -1044,8 +1200,8 @@ function needsDeepFetch(job) {
  */
 function enrichCandidateJobs(candidateJobs) {
   if (!candidateJobs || candidateJobs.length === 0) return [];
-  const cap = typeof MAX_ENRICH_CANDIDATES !== 'undefined' ? MAX_ENRICH_CANDIDATES : 30;
-  const fetchCap = typeof MAX_DEEP_FETCH !== 'undefined' ? MAX_DEEP_FETCH : 8;
+  const cap = typeof MAX_ENRICH_CANDIDATES !== 'undefined' ? MAX_ENRICH_CANDIDATES : 60;
+  const fetchCap = typeof MAX_DEEP_FETCH !== 'undefined' ? MAX_DEEP_FETCH : 12;
   const subset = candidateJobs.slice(0, cap);
   const toFetch = subset.filter(needsDeepFetch).slice(0, fetchCap);
   const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' };
@@ -1091,7 +1247,7 @@ function curateJobsWithGemini(candidateJobs) {
   if (!apiKey || !candidateJobs || candidateJobs.length === 0) return [];
 
   const batchSize = typeof GEMINI_BATCH_SIZE !== 'undefined' ? GEMINI_BATCH_SIZE : 15;
-  const cap = typeof MAX_ENRICH_CANDIDATES !== 'undefined' ? MAX_ENRICH_CANDIDATES : 30;
+  const cap = typeof MAX_ENRICH_CANDIDATES !== 'undefined' ? MAX_ENRICH_CANDIDATES : 75;
   const pool = candidateJobs.slice(0, cap);
   const prompt = buildSystemPrompt();
   const schema = getGeminiResponseSchema();
@@ -1105,11 +1261,33 @@ function curateJobsWithGemini(candidateJobs) {
   const aprobadas = [];
   responses.forEach(res => {
     if (res && res.getResponseCode() === 200) aprobadas.push(...parseGeminiResponse(res.getContentText()));
+    else if (res) Logger.log(`Aviso lote Gemini HTTP ${res.getResponseCode()}: ${res.getContentText().substring(0, 180)}`);
   });
 
   Logger.log(`Gemini aprobó ${aprobadas.length} de ${pool.length} vacantes (${reqs.length} lotes en paralelo).`);
   return aprobadas;
 }
+
+const PROMPT_NICHES_LIST = [
+  "- Tecnología, Desarrollo e IA / Technology, Development, and AI (Software Engineer, Frontend, Backend, Fullstack, IA/AI, Data).",
+  "- Infraestructura, Cloud y DevOps / Infrastructure, Cloud, and DevOps (DevOps, SRE, Cloud, AWS, Azure, GCP, SysAdmin, Soporte TI / IT Support).",
+  "- Ventas, Prospección y Comercial / Sales, Prospecting, and Commercial (SDR, BDR, Sales Closers, Account Executives).",
+  "- Asistencia Remota y Administración / Remote Assistance and Administration (Virtual Assistant, Data Entry, Scheduling, Back Office).",
+  "- Soporte Técnico y Atención al Cliente / Technical Support and Customer Service (Customer Support, Help Desk, Call Center, Customer Success).",
+  "- Edición de Video, Diseño y Multimedia / Video Editing, Design, and Multimedia (Video Editor, Reels, Graphic Design, UI/UX, Multimedia).",
+  "- Marketing Digital y Redes Sociales / Digital Marketing and Social Media (Community Manager, Ads, Copywriting, SEO, E-commerce).",
+  "- Educación y Capacitación / Education and Training (Tutors, Virtual Teachers, Instructional Designers).",
+  "- Finanzas y Contabilidad / Finance and Accounting (Accounting Assistants, Billing, Collections, Bookkeeper).",
+  "- Traducción y Transcripción / Translation and Transcription (Translators, Transcribers, Bilingual Interpreters).",
+  "- Gestión de Proyectos, Producto y Operaciones / Project, Product, and Operations Management (Project Manager, Scrum Master, Product Owner, Operations Manager, RevOps).",
+  "- Recursos Humanos y Reclutamiento IT / Human Resources and IT Recruiting (Talent Acquisition, Bilingual Recruiter, People Operations, HRBP).",
+  "- Salud, Telemedicina y Bienestar / Healthcare, Telemedicine, and Wellness (Medical Billing, Health Coaches, Psychologists, Patient Coordinators).",
+  "- Legal, Cumplimiento y Propiedad Intelectual / Legal, Compliance, and Intellectual Property (Remote Paralegals, Contract Managers, Compliance, Data Privacy).",
+  "- Entrenamiento de IA y Calidad de Datos / AI Training and Data Quality (AI Trainers, Data Annotators, RLHF Evaluators, QA Testers).",
+  "- Logística, Cadena de Suministro y Compras / Logistics, Supply Chain, and Procurement (Supply Chain Analyst, Dispatchers, Procurement, Freight Brokers).",
+  "- Ciberseguridad y Auditoría / Cybersecurity and Auditing (SOC Analyst, Pentester, Information Security, IT Auditing).",
+  "- Bienes Raíces y Seguros / Real Estate and Insurance (Real Estate Virtual Assistant, Transaction Coordinator, Claims Adjusters)."
+];
 
 /**
  * Retorna la definición de nichos y esquemas descartados para el prompt de IA.
@@ -1117,16 +1295,7 @@ function curateJobsWithGemini(candidateJobs) {
 function getPromptNiches() {
   return [
     "1. NICHOS PERMITIDOS:",
-    "- Tecnología, Desarrollo e IA (Software Engineer, Frontend, Backend, Fullstack, IA, Data).",
-    "- Infraestructura, Cloud y DevOps (DevOps, SRE, Cloud, AWS, Azure, GCP, SysAdmin, Soporte TI).",
-    "- Ventas, Prospección y Comercial (SDR, BDR, Closers de ventas, Ejecutivos comerciales).",
-    "- Asistencia Remota y Administración (asistente virtual, data entry, agenda, back office).",
-    "- Soporte Técnico y Atención al Cliente (customer support, help desk, call center, customer success).",
-    "- Edición de Video, Diseño y Multimedia (video editor, reels, diseño gráfico, ui/ux, multimedia).",
-    "- Marketing Digital y Redes Sociales (community manager, ads, copywriting, seo, e-commerce).",
-    "- Educación y Capacitación (tutores, profesores virtuales, diseñadores instruccionales).",
-    "- Finanzas y Contabilidad (auxiliares contables, facturación, cobranza, bookkeeper).",
-    "- Traducción y Transcripción (traductores, transcriptores, intérpretes bilingües).",
+    ...PROMPT_NICHES_LIST,
     "DESCARTA: Esquemas piramidales, multinivel, apuestas, oficios físicos o empleos sin remuneración."
   ].join("\n");
 }
@@ -1136,18 +1305,18 @@ function getPromptNiches() {
  */
 function getPromptRules() {
   return [
-    "2. FILTRO ESTRICTO 100% REMOTO: Esta bolsa publica ÚNICAMENTE empleos 100% REMOTOS. DESCARTA cualquier puesto presencial, en oficina, sucursal/tienda, trabajo de campo, HÍBRIDO o donde la ubicación sea solo física sin teletrabajo explícito.",
-    "3. CONFIRMACIÓN OBLIGATORIA: Si no hay certeza clara de que es 100% remoto, omite la vacante de tu respuesta o marca es_remoto_confirmado: false y nivel_confianza: 'baja'. Todas las vacantes aprobadas deben llevar modalidad: 'Remoto'.",
-    "4. REGIONALIZACIÓN E IDIOMA: Admitir puestos para México/LATAM o Global que acepten LATAM en Español o Inglés (descartar US-only, Europa o idiomas distintos).",
-    "5. REQUISITOS ÚTILES: Sintetiza en español herramientas/stack, experiencia requerida, nivel de idioma y sueldo (si aparece), sin inventar datos."
+    "2. ACCESO 100% REMOTO GLOBAL (SIN RESTRICCIÓN DE PAÍS): Admite ÚNICAMENTE vacantes 100% remotas accesibles desde CUALQUIER PARTE DEL MUNDO (Worldwide, Global, Anywhere, o cuando worldwideConfirmed sea true sin restricción en el texto).",
+    "3. CERO REGIONALIZACIONES POR PAÍS: DESCARTA si aparece 'United States only', 'US only', 'UK only', Brasil, Filipinas, Europa/EMEA, Canadá, Australia o un solo país específico. A toda aprobada ponle modalidad: 'Remoto' y ubicacion: 'Global / Remoto'.",
+    "4. IDIOMA FLEXIBLE (PREFERENCIA ESPAÑOL): Se prefiere Español, pero se admiten Inglés u otros idiomas si cumplen acceso remoto mundial. Sintetiza los requisitos en español indicando el idioma requerido si no es español.",
+    "5. REQUISITOS ÚTILES: Resume herramientas/stack, experiencia requerida y sueldo (si aparece), sin inventar datos."
   ].join("\n");
 }
 
 /**
- * Genera el System Prompt de reclutamiento especializado en México y LATAM bilingüe.
+ * Genera el System Prompt de reclutamiento remoto global sin barreras geográficas.
  */
 function buildSystemPrompt() {
-  const intro = "Eres un analista senior de empleo experto en curaduría de teletrabajo para México y América Latina (LATAM).";
+  const intro = "Eres un analista senior experto en curaduría de vacantes 100% remotas accesibles desde cualquier parte del mundo.";
   return `${intro}\n\n${getPromptNiches()}\n\n${getPromptRules()}`;
 }
 
@@ -1163,7 +1332,7 @@ function getGeminiResponseSchema() {
         fecha: { type: "STRING" }, titulo: { type: "STRING" }, empresa: { type: "STRING" },
         modalidad: { type: "STRING", enum: ["Remoto"] }, ubicacion: { type: "STRING" },
         requisitos: { type: "STRING" }, enlace: { type: "STRING" },
-        idioma: { type: "STRING", enum: ["Español", "Inglés"] }, categoria: { type: "STRING" },
+        idioma: { type: "STRING", enum: ["Español", "Inglés", "Otro"] }, categoria: { type: "STRING" },
         es_remoto_confirmado: { type: "BOOLEAN" }, nivel_confianza: { type: "STRING", enum: ["alta", "media", "baja"] }
       },
       required: ["fecha", "titulo", "empresa", "modalidad", "ubicacion", "requisitos", "enlace", "idioma", "categoria", "es_remoto_confirmado", "nivel_confianza"]
@@ -1196,7 +1365,7 @@ function parseGeminiResponse(rawResponse) {
     if (!Array.isArray(list)) return [];
     return list.filter(item =>
       item && item.es_remoto_confirmado === true && item.nivel_confianza !== 'baja' &&
-      item.modalidad === 'Remoto' && !isExcludedRole(item.titulo, `${item.requisitos || ''} ${item.ubicacion || ''}`)
+      item.modalidad === 'Remoto' && !isExcludedRole(item.titulo, item.requisitos, item.ubicacion, item.enlace)
     );
   } catch (e) {
     Logger.log("Error al deserializar la respuesta JSON de Gemini: " + e.message);
@@ -1266,7 +1435,7 @@ function normalizeModality(rawMod, title, reqs, loc, link) {
 function sanitizeJobRow(job, dateMap, today) {
   let link = String(job.enlace || '').trim();
   let reqs = String(job.requisitos || '').trim();
-  let loc = String(job.ubicacion || 'LATAM').trim();
+  let loc = String(job.ubicacion || 'Global / Remoto').trim();
   const title = String(job.titulo || '').trim();
   const company = String(job.empresa || '').trim();
 
@@ -1276,10 +1445,11 @@ function sanitizeJobRow(job, dateMap, today) {
     link = tempUrl;
   }
   if (!/^https?:\/\//i.test(link) && !/^mailto:/i.test(link)) return null;
+  if (isExcludedRole(title, reqs, loc, link)) return null;
   const mod = normalizeModality(job.modalidad, title, reqs, loc, link);
   if (!mod) return null;
 
-  if (loc.length > 30 || loc.toLowerCase().includes("vacante")) loc = "LATAM / Remoto";
+  if (loc.length > 30 || loc.toLowerCase().includes("vacante")) loc = "Global / Remoto";
   reqs = cleanSyntheticReqs(reqs, true);
   if (/^https?:\/\//i.test(reqs) || !reqs) reqs = `Oportunidad en ${company}. Revisa los detalles en el enlace.`;
 
@@ -1290,7 +1460,7 @@ function sanitizeJobRow(job, dateMap, today) {
 }
 
 /**
- * Normaliza y depura filas históricas: conserva únicamente vacantes 100% remotas confirmadas.
+ * Normaliza y depura filas históricas: conserva únicamente vacantes 100% remotas globales.
  */
 function sanitizeExistingRow(row) {
   let [date, title, company, mod, loc, reqs, link, lang, cat] = row;
@@ -1298,20 +1468,20 @@ function sanitizeExistingRow(row) {
   company = String(company || '').trim();
   link = String(link || '').trim();
   reqs = String(reqs || '').trim();
-  loc = String(loc || 'LATAM').trim();
+  loc = String(loc || 'Global / Remoto').trim();
 
   if (!title && !link) return null;
   const modNorm = normalizeText(mod || "");
-  if (modNorm.includes("presencial") || modNorm.includes("hibrid") || isExcludedRole(title, reqs)) return null;
+  if (modNorm.includes("presencial") || modNorm.includes("hibrid") || isExcludedRole(title, reqs, loc, link)) return null;
 
   if (!/^https?:\/\//i.test(link) && /^https?:\/\//i.test(reqs)) {
     link = reqs;
     reqs = `Oportunidad para ${title} en ${company || 'empresa destacada'}. Consulta los detalles en el enlace oficial.`;
-    loc = "LATAM";
+    loc = "Global / Remoto";
   }
 
   if (!isConfirmedRemote(title, reqs, loc, link)) return null;
-  if (loc.length > 30 || loc.toLowerCase().includes("vacante") || loc.toLowerCase().includes("himalayas")) loc = "LATAM / Remoto";
+  if (loc.length > 30 || loc.toLowerCase().includes("vacante") || loc.toLowerCase().includes("himalayas")) loc = "Global / Remoto";
   reqs = cleanSyntheticReqs(reqs, true);
   if (/^https?:\/\//i.test(reqs) || !reqs) reqs = `Oportunidad en ${company || 'empresa destacada'}. Revisa los requisitos en el enlace.`;
 
@@ -1401,14 +1571,15 @@ function doGet() {
 }
 
 /**
- * Resuelve y valida el idioma para renderizado en el portal.
+ * Resuelve y valida el idioma para renderizado en el portal (prioriza Español, admite Inglés u Otro).
  */
 function resolvePortalLanguage(title, link, rawLang) {
   let lang = String(rawLang || '').trim();
-  if (!lang || lang === "Otro" || (lang === "Español" && isEnglishDomain(link) && !hasSpanishTitleMarkers(title))) {
+  if (!lang || (lang === "Español" && isEnglishDomain(link) && !hasSpanishTitleMarkers(title))) {
     lang = detectLanguage(title, link, "");
   }
-  return lang === "Inglés" ? "Inglés" : (lang === "Otro" ? null : "Español");
+  if (lang === "Español" || lang === "Inglés") return lang;
+  return "Otro";
 }
 
 /**
@@ -1417,26 +1588,26 @@ function resolvePortalLanguage(title, link, rawLang) {
 function buildPortalRow(row) {
   const title = String(row[1] || '').trim();
   const mod = String(row[3] || '').trim().toLowerCase();
-  if (!title || isForeignLanguage(title, row[5])) return null;
-  if (mod.includes("presencial") || mod.includes("hibrid") || isPresentialJob(title, row[5])) return null;
+  const rawLoc = String(row[4] || '').trim();
+  const link = String(row[6] || '').trim();
+  if (!title || isExcludedRole(title, row[5], rawLoc, link)) return null;
+  if (mod.includes("presencial") || mod.includes("hibrid")) return null;
 
   const dateStr = parseYmdDate(row[0]);
   if (!isRecentDate(dateStr, DIAS_MAXIMOS_PORTAL)) return null;
 
-  const link = String(row[6] || '').trim();
-  const lang = resolvePortalLanguage(title, link, row[7]);
-  if (!lang) return null;
-
-  const rawLoc = String(row[4] || 'LATAM').trim();
   if (!isConfirmedRemote(title, row[5], rawLoc, link)) return null;
+
+  const lang = resolvePortalLanguage(title, link, row[7]);
   const rawCat = String(row[8] || detectCategory(title, row[5])).trim();
+  const cleanLoc = stripSyntheticRemoteText(rawLoc) || 'Global / Remoto';
 
   return {
     fecha: dateStr,
     titulo: title,
     empresa: String(row[2] || 'Empresa').trim(),
     modalidad: "Remoto",
-    ubicacion: rawLoc || 'LATAM / Remoto',
+    ubicacion: cleanLoc,
     requisitos: cleanSyntheticReqs(row[5], true),
     enlace: link,
     idioma: lang,
@@ -1445,7 +1616,7 @@ function buildPortalRow(row) {
 }
 
 /**
- * Extrae y enriquece las vacantes activas y listas de filtros únicos para el frontend.
+ * Extrae y ordena las vacantes globales activas priorizando Español y fechas más recientes.
  */
 function getPortalData(totalVisitas) {
   const sheet = getTargetSheet();
@@ -1464,12 +1635,11 @@ function getPortalData(totalVisitas) {
     vacantes.push(job);
   });
 
-  vacantes.sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const prio = lang => (lang === 'Español' ? 0 : (lang === 'Inglés' ? 1 : 2));
+  vacantes.sort((a, b) => prio(a.idioma) - prio(b.idioma) || b.fecha.localeCompare(a.fecha));
   return {
-    vacantes,
-    empresas: Array.from(empresasSet).sort(),
-    categorias: Array.from(categoriasSet).sort(),
-    totalVisitas: totalVisitas || 1
+    vacantes, empresas: Array.from(empresasSet).sort(),
+    categorias: Array.from(categoriasSet).sort(), totalVisitas: totalVisitas || 1
   };
 }
 
@@ -1560,11 +1730,11 @@ function renderPortalHtml(portalData) {
 </head>
 <body>
   <div class="container">
-    <!-- PESTAÑAS DE IDIOMA -->
+    <!-- PESTAÑAS DE IDIOMA (Español primero; Todas global por defecto) -->
     <div class="tabs-container">
-      <button class="tab-btn active" id="tab-es" onclick="cambiarPestana('Español')">🇪🇸 En Español (<span id="count-es">0</span>)</button>
-      <button class="tab-btn" id="tab-en" onclick="cambiarPestana('Inglés')">🌐 In English - Acepta LATAM (<span id="count-en">0</span>)</button>
-      <button class="tab-btn" id="tab-todas" onclick="cambiarPestana('Todas')">📋 Todas (<span id="count-todas">0</span>)</button>
+      <button class="tab-btn active" id="tab-todas" onclick="cambiarPestana('Todas')">🌍 Todas - Global (<span id="count-todas">0</span>)</button>
+      <button class="tab-btn" id="tab-es" onclick="cambiarPestana('Español')">🇪🇸 En Español (<span id="count-es">0</span>)</button>
+      <button class="tab-btn" id="tab-otros" onclick="cambiarPestana('Otros')">🌐 Inglés / Otros idiomas (<span id="count-otros">0</span>)</button>
     </div>
 
     <!-- PANEL DE FILTROS ESTILO INDEED -->
@@ -1578,12 +1748,6 @@ function renderPortalHtml(portalData) {
         <select id="filtro-categoria" class="filter-select" onchange="aplicarFiltros()">
           <option value="">📂 Todos los Nichos</option>
           ${opcionesCategorias}
-        </select>
-        <select id="filtro-ubicacion" class="filter-select" onchange="aplicarFiltros()">
-          <option value="">📍 Todas las Ubicaciones</option>
-          <option value="México">México</option>
-          <option value="LATAM">América Latina / LATAM</option>
-          <option value="Global">Global / Worldwide</option>
         </select>
         <button class="btn-reset" onclick="limpiarFiltros()">🔄 Limpiar filtros</button>
       </div>
@@ -1609,15 +1773,15 @@ function renderPortalHtml(portalData) {
   <script>
     const TODAS_VACANTES = ${jsonVacantes};
     const POR_PAGINA = 12;
-    let pestanaActual = 'Español';
+    let pestanaActual = 'Todas';
     let vacantesFiltradas = [];
     let paginaActual = 1;
 
     function inicializarContadores() {
       const totalEs = TODAS_VACANTES.filter(v => v.idioma === 'Español').length;
-      const totalEn = TODAS_VACANTES.filter(v => v.idioma === 'Inglés').length;
+      const totalOtros = TODAS_VACANTES.filter(v => v.idioma !== 'Español').length;
       document.getElementById('count-es').textContent = totalEs;
-      document.getElementById('count-en').textContent = totalEn;
+      document.getElementById('count-otros').textContent = totalOtros;
       document.getElementById('count-todas').textContent = TODAS_VACANTES.length;
     }
 
@@ -1625,7 +1789,7 @@ function renderPortalHtml(portalData) {
       pestanaActual = idioma;
       document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
       if (idioma === 'Español') document.getElementById('tab-es').classList.add('active');
-      else if (idioma === 'Inglés') document.getElementById('tab-en').classList.add('active');
+      else if (idioma === 'Otros') document.getElementById('tab-otros').classList.add('active');
       else document.getElementById('tab-todas').classList.add('active');
       aplicarFiltros();
     }
@@ -1634,13 +1798,12 @@ function renderPortalHtml(portalData) {
       const termino = document.getElementById('buscador').value.trim().toLowerCase();
       const empresa = document.getElementById('filtro-empresa').value;
       const categoria = document.getElementById('filtro-categoria').value;
-      const ubicacion = document.getElementById('filtro-ubicacion').value;
 
       vacantesFiltradas = TODAS_VACANTES.filter(v => {
-        if (pestanaActual !== 'Todas' && v.idioma !== pestanaActual) return false;
+        if (pestanaActual === 'Español' && v.idioma !== 'Español') return false;
+        if (pestanaActual === 'Otros' && v.idioma === 'Español') return false;
         if (empresa && v.empresa !== empresa) return false;
         if (categoria && v.categoria !== categoria) return false;
-        if (ubicacion && !v.ubicacion.toLowerCase().includes(ubicacion.toLowerCase())) return false;
         if (termino) {
           const bolsaTexto = (v.titulo + ' ' + v.empresa + ' ' + v.requisitos + ' ' + v.categoria).toLowerCase();
           if (!bolsaTexto.includes(termino)) return false;
@@ -1673,9 +1836,9 @@ function renderPortalHtml(portalData) {
       let html = '';
       lote.forEach(v => {
         const badgeMod = v.modalidad ? '<span class="badge badge-mod">' + escapar(v.modalidad) + '</span> ' : '';
-        const badgeLang = v.idioma === 'Inglés' 
-          ? '<span class="badge badge-lang-en">🌐 Inglés (Acepta LATAM)</span>' 
-          : '<span class="badge badge-lang-es">🇪🇸 Español</span>';
+        const badgeLang = v.idioma === 'Español'
+          ? '<span class="badge badge-lang-es">🇪🇸 Español</span>'
+          : (v.idioma === 'Inglés' ? '<span class="badge badge-lang-en">🌐 Inglés (Global)</span>' : '<span class="badge badge-lang-en">🗣️ Otro idioma (Global)</span>');
 
         html += '<div class="job-card">' +
           '<div class="job-header">' +
@@ -1709,7 +1872,6 @@ function renderPortalHtml(portalData) {
       document.getElementById('buscador').value = '';
       document.getElementById('filtro-empresa').value = '';
       document.getElementById('filtro-categoria').value = '';
-      document.getElementById('filtro-ubicacion').value = '';
       aplicarFiltros();
     }
 
@@ -1744,6 +1906,23 @@ function escapeHtml(str) {
 // ========================================================
 
 /**
+ * Filtra candidatas válidas y prioriza Español y fuentes Worldwide confirmadas.
+ */
+function prioritizeCandidates(rawJobs) {
+  const rank = j => {
+    let score = 0;
+    if (j.idioma === 'Español') score += 4;
+    if (j.worldwideConfirmed) score += 3;
+    if (j.source === 'Correo / Gmail' || isRemoteBoardUrl(j.link)) score += 1;
+    if (String(j.link || '').toLowerCase().includes('himalayas.app') && !j.worldwideConfirmed) score -= 2;
+    return score;
+  };
+  return rawJobs
+    .filter(j => matchesKeywords(j.title, j.description, j.location) && !isExcludedRole(j.title, j.description, j.location, j.link))
+    .sort((a, b) => rank(b) - rank(a));
+}
+
+/**
  * Función principal que orquesta la ingesta diaria de ofertas desde Feeds y Gmail.
  */
 function importarVacantesDiarias() {
@@ -1761,9 +1940,7 @@ function importarVacantesDiarias() {
   const rawGmailJobs = fetchGmailJobs(existingLinks, dateMap);
   Logger.log(`[2/4] Gmail (${sec(tGmail)}s): ${rawGmailJobs.length} vacantes.`);
 
-  const candidateJobs = [...rawFeedJobs, ...rawGmailJobs].filter(job =>
-    matchesKeywords(job.title, job.description, job.location) && !isExcludedRole(job.title, job.description)
-  );
+  const candidateJobs = prioritizeCandidates([...rawFeedJobs, ...rawGmailJobs]);
   Logger.log(`Candidatas filtradas: ${candidateJobs.length}`);
   if (candidateJobs.length === 0) return;
 

@@ -2,12 +2,12 @@
 // MÓDULO: CONFIGURACIÓN GENERAL DEL SISTEMA (Config.gs)
 // ========================================================
 
-const VERSION_SISTEMA = "2.6.5";
+const VERSION_SISTEMA = "2.7.3";
 const DIAS_MAXIMOS_FEEDS = 7; // Ingesta de feeds y Gmail: analiza solo vacantes de los últimos 7 días
 const DIAS_MAXIMOS_PORTAL = 15; // Portal Web: muestra ofertas de hasta 15 días y luego se ocultan
 const DIAS_MAXIMOS = DIAS_MAXIMOS_PORTAL; // Compatibilidad retroactiva
-const MAX_ENRICH_CANDIDATES = 30; // Máximo de vacantes candidatas enviadas a curaduría
-const MAX_DEEP_FETCH = 8; // Tope de URLs a inspeccionar vía Deep Fetch HTML
+const MAX_ENRICH_CANDIDATES = 75; // Máximo de vacantes candidatas priorizadas para curaduría
+const MAX_DEEP_FETCH = 12; // Tope de URLs a inspeccionar vía Deep Fetch HTML
 const GEMINI_BATCH_SIZE = 15; // Lote por petición paralela a Gemini
 const FILTRAR_SOLO_ESPANOL = false; // Permite vacantes en español y en inglés elegibles para LATAM
 
@@ -15,9 +15,13 @@ const FILTRAR_SOLO_ESPANOL = false; // Permite vacantes en español y en inglés
 const RSS_FEEDS = [
   "https://jobicy.com/jobs/feed",
   "https://weworkremotely.com/remote-jobs.rss",
+  "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+  "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss",
+  "https://weworkremotely.com/categories/remote-design-jobs.rss",
+  "https://weworkremotely.com/categories/remote-product-jobs.rss",
+  "https://weworkremotely.com/categories/remote-management-and-finance-jobs.rss",
   "https://weworkremotely.com/categories/remote-customer-support-jobs.rss",
   "https://weworkremotely.com/categories/remote-sales-and-marketing-jobs.rss",
-  "https://himalayas.app/jobs/rss",
   "https://findjobit.com/rss-feed",
   "https://jobs.wordpress.net/feed/",
   "https://www.freelancer.com/rss.xml",
@@ -27,7 +31,7 @@ const RSS_FEEDS = [
 
 // Endpoints estructurados (JSON APIs)
 const JSON_FEEDS = [
-  { name: "Remotive", url: "https://remotive.com/api/remote-jobs?limit=50" },
+  { name: "Remotive", url: "https://remotive.com/api/remote-jobs?limit=100" },
   { name: "RemoteOK", url: "https://remoteok.com/api" },
   { name: "GetOnBoard", url: "https://www.getonbrd.com/api/v0/categories/operations-admin/jobs" },
   { name: "GetOnBoard", url: "https://www.getonbrd.com/api/v0/categories/digital-marketing/jobs" },
@@ -43,7 +47,7 @@ const ACTIVAR_GMAIL = true;
 const GMAIL_LABEL_NAME = "ofertas de empleo";
 const GMAIL_SEARCH_QUERY = `(label:"${GMAIL_LABEL_NAME}" OR label:ofertas-de-empleo) newer_than:${DIAS_MAXIMOS_FEEDS}d`;
 
-// Palabras clave de nichos de teletrabajo (incluye Tech, Dev, AI, Cloud, SDR y tradicionales)
+// Palabras clave de los 18 nichos permitidos (sincronizado con GeminiService.gs)
 const PALABRAS_CLAVE = [
   "asistente virtual", "virtual assistant", "data entry", "captura de datos", "gestion de agenda",
   "back office", "executive assistant", "auxiliar administrativo", "atencion a clientes",
@@ -57,7 +61,15 @@ const PALABRAS_CLAVE = [
   "software", "developer", "desarrollador", "programador", "engineer", "ingeniero",
   "frontend", "backend", "fullstack", "full stack", "react", "node", "python", "javascript",
   "devops", "cloud", "aws", "azure", "gcp", "kubernetes", "docker", "sre", "sysadmin",
-  "machine learning", "ia ", " ai", "data science", "data analyst", "ciberseguridad", "qa"
+  "machine learning", "ia ", " ai", "data science", "data analyst", "ciberseguridad", "qa",
+  "project manager", "scrum master", "product owner", "product manager", "operations manager", "revops",
+  "talent acquisition", "reclutador", "recruiter", "recruiting", "people operations", "hrbp", "recursos humanos", "human resources",
+  "medical billing", "health coach", "telemedicina", "telemedicine", "healthcare", "patient coordinator", "psicologo",
+  "paralegal", "contract manager", "compliance", "data privacy", "propiedad intelectual", "legal counsel",
+  "ai trainer", "ai training", "data annotator", "rlhf", "qa tester", "data quality",
+  "supply chain", "dispatcher", "procurement", "freight broker", "logistica", "compras",
+  "soc analyst", "pentester", "information security", "cybersecurity", "auditoria", "auditor",
+  "real estate", "transaction coordinator", "claims adjuster", "bienes raices", "seguros", "insurance"
 ];
 
 // Exclusión de fraudes, empleos no remunerados y oficios físicos no teletrabajables

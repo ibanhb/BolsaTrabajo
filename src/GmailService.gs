@@ -54,12 +54,12 @@ function mapEmailAiJobs(items, fecha, existingLinks, dateMap) {
     const desc = String(item.descripcion || "").trim();
     const loc = String(item.ubicacion || "").trim();
     if (!title || !/^https?:\/\//i.test(link) || existingLinks.has(link)) return;
-    if (isExcludedRole(title, `${desc} ${loc}`) || item.es_remoto_confirmado === false) return;
+    if (isExcludedRole(title, desc, loc, link) || item.es_remoto_confirmado === false) return;
     if (!isConfirmedRemote(title, desc, loc, link)) return;
     dateMap.set(link, fecha);
     result.push({
       title, company: String(item.empresa || "").trim(), link, fechaPublicacion: fecha,
-      modalidad: "Remoto", location: loc || "LATAM / Remoto",
+      modalidad: "Remoto", location: loc || "Global / Remoto",
       description: desc.substring(0, 1200), idioma: detectLanguage(title, link, desc), source: "Correo / Gmail"
     });
   });
@@ -73,8 +73,8 @@ function extractEmailJobsWithAi(subject, sender, fecha, structuredText, existing
   const apiKey = typeof getGeminiApiKey === "function" ? getGeminiApiKey() : "";
   if (!apiKey || !structuredText || !structuredText.includes("[URL:")) return null;
   const prompt = [
-    "Extrae ÚNICAMENTE vacantes reales y 100% REMOTAS del correo; incluye el indicio remoto en ubicacion o descripcion.",
-    "Ignora botones UI ('Ver empleos', logos) y DESCARTA todo empleo local, presencial, híbrido o sin confirmación remota.",
+    "Extrae ÚNICAMENTE vacantes 100% REMOTAS accesibles desde CUALQUIER PARTE DEL MUNDO (sin restricción de país ni presencialidad); pon ubicacion: 'Global / Remoto'.",
+    "Se prefiere Español, pero admite cualquier idioma si es remoto global; ignora botones UI y descarta empleos locales, híbridos o limitados a un solo país.",
     `Asunto: ${subject} | Remitente: ${sender}\nContenido:\n${structuredText}`
   ].join("\n\n");
   const schema = {
@@ -157,7 +157,7 @@ function buildHtmlJobMatch(match, htmlBody, subject, fecha, existingLinks, dateM
   dateMap.set(url, fecha);
   return {
     title: texto, link: url, fechaPublicacion: fecha, modalidad: "Remoto",
-    location: 'LATAM / Remoto',
+    location: 'Global / Remoto',
     description: snippet.length > 25 ? `Detalle: ${snippet.substring(0, 450)}` : `Oferta vía correo: ${texto}`,
     idioma: detectLanguage(texto, url, snippet), source: "Correo / Gmail"
   };
@@ -199,7 +199,7 @@ function extractPlainTextJob(plainBody, subject, sender, fecha, existingLinks, d
   dateMap.set(link, fecha);
 
   return [{
-    title: subject, link: link, fechaPublicacion: fecha, modalidad: "Remoto", location: 'LATAM / Remoto',
+    title: subject, link: link, fechaPublicacion: fecha, modalidad: "Remoto", location: 'Global / Remoto',
     description: `Contacto: ${sender}. ${plainBody.substring(0, 600).replace(/\s+/g, ' ')}`,
     idioma: detectLanguage(subject, link, plainBody), source: "Correo / Gmail"
   }];

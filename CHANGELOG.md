@@ -6,6 +6,105 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [2.7.3] - 2026-12-04
+### 🛡️ Retiro de Himalayas RSS y Purga Automática de Ofertas `United States only`
+#### Planeación y Causa Raíz
+Se confirmó mediante capturas reales (*Senior Statutory Reporting Accountant — Devoted Health*) que `himalayas.app` continuaba ingresando ofertas `"United States only"` al portal debido a:
+1. Himalayas oculta su insignia geográfica fuera de la descripción RSS y utiliza renderizado cliente / bloqueos a fetch masivo, provocando que vacantes por encima de `MAX_DEEP_FETCH` o sin descarga pasaran sin verificación geográfica.
+2. Las filas históricas de `himalayas.app` ya guardadas en Google Sheets tenían `ubicacion: "Global / Remoto"` asignada por Gemini, sin conservar `"United States only"` en el texto.
+
+#### Cambios Implementados
+* **Removed:** Retirada la fuente `https://himalayas.app/jobs/rss` de `RSS_FEEDS` en [src/Config.gs](src/Config.gs) y sustituidos esos cupos por categorías globales adicionales de WeWorkRemotely (`design`, `product`, `management-and-finance`).
+* **Changed:** Aumentado `MAX_ENRICH_CANDIDATES` a `75` en [src/Config.gs](src/Config.gs) y el límite de lectura por feed a `100` en [src/FeedsService.gs](src/FeedsService.gs); marcado `RemoteOK` sin país como `worldwideConfirmed`.
+* **Changed:** `isExcludedRole(title, text, location, link)` en [src/TextSanitizer.gs](src/TextSanitizer.gs) (propagado a [src/WebController.gs](src/WebController.gs), [src/DatabaseService.gs](src/DatabaseService.gs), [src/EnrichmentService.gs](src/EnrichmentService.gs), [src/GeminiService.gs](src/GeminiService.gs), [src/GmailService.gs](src/GmailService.gs) y [src/Main.gs](src/Main.gs)) bloquea de inmediato cualquier URL de `himalayas.app` sin confirmación explícita de alcance mundial, ocultando al instante las filas previas del portal web y purificándolas con `ejecutarLimpiezaDeDatos()`.
+* **Changed:** [src/GeminiService.gs](src/GeminiService.gs) registra códigos HTTP de error si algún lote falla.
+* **Changed:** Versión actualizada a `2.7.3` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+
+---
+
+## [2.7.2] - 2026-12-04
+### 🗂️ Propagación Completa de los 18 Nichos en Toda la Aplicación
+#### Planeación y Causa Raíz
+Al ampliar `getPromptNiches()` en [src/GeminiService.gs](src/GeminiService.gs) con nuevos verticales (Gestión de Proyectos, RRHH, Salud/Telemedicina, Legal/Cumplimiento, Entrenamiento de IA, Logística, Ciberseguridad/Auditoría y Bienes Raíces/Seguros), se detectaron tres ajustes necesarios:
+1. `getPromptNiches()` superaba el límite arquitectónico de 30 líneas por función y contenía líneas duplicadas de los 10 nichos previos.
+2. `PALABRAS_CLAVE` en [src/Config.gs](src/Config.gs) aún no incluía términos de los nuevos nichos, bloqueándolos en el prefiltro de [src/Main.gs](src/Main.gs) antes de llegar a Gemini.
+3. `detectCategory` en [src/TextSanitizer.gs](src/TextSanitizer.gs) devolvía `"General"` para esas áreas cuando se invocaba desde [src/WebController.gs](src/WebController.gs) o [src/DatabaseService.gs](src/DatabaseService.gs).
+
+#### Cambios Implementados
+* **Refactored:** `PROMPT_NICHES_LIST` y `getPromptNiches()` en [src/GeminiService.gs](src/GeminiService.gs) eliminando duplicados bilingües y respetando el límite < 30 líneas por función.
+* **Changed:** `PALABRAS_CLAVE` en [src/Config.gs](src/Config.gs) ampliado con palabras clave específicas para los 18 nichos permitidos.
+* **Changed:** `CATEGORY_RULES` y `detectCategory` en [src/TextSanitizer.gs](src/TextSanitizer.gs) actualizados de forma tabular para clasificar los 18 nichos manteniendo prioridad exacta en categorías previas.
+* **Changed:** Versión actualizada a `2.7.2` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+
+---
+
+## [2.7.1] - 2026-12-04
+### 🛡️ Bloqueo de `United States only` en Himalayas y Mayor Cobertura de Ofertas Worldwide
+#### Planeación y Causa Raíz
+Se identificó por qué aparecían vacantes `"United States only"` (como *Integration System Engineer II* de Himalayas) y por qué disminuyó drásticamente el volumen de ofertas válidas:
+1. **Metadatos con namespace ocultos en RSS ([src/FeedsService.gs](src/FeedsService.gs)):** `extractRssNodeData` ignoraba etiquetas XML con namespace (`<himalayasJobs:locationRestriction>`) y rellenaba por defecto `Global / Remoto` antes de verificar si realmente aceptaban cualquier país.
+2. **Omisión de Deep Fetch y recorte de `<header>` ([src/EnrichmentService.gs](src/EnrichmentService.gs)):** `needsDeepFetch` omitía vacantes de `himalayas.app` con descripción larga y `extractCleanPageText` eliminaba `<header>`, borrando las insignias `United States only`.
+3. **Cuello de botella previo a curaduría ([src/Config.gs](src/Config.gs), [src/Main.gs](src/Main.gs)):** `MAX_ENRICH_CANDIDATES = 30` descartaba ofertas genuinas `Worldwide` de Remotive, RemoteOK y WeWorkRemotely sin priorizarlas antes del recorte.
+
+#### Cambios Implementados
+* **Added:** `extractRssRegionTags` en [src/FeedsService.gs](src/FeedsService.gs) para leer restricciones con cualquier namespace XML, y `worldwideConfirmed` mediante `isWorldwideText` en [src/TextSanitizer.gs](src/TextSanitizer.gs).
+* **Changed:** [src/EnrichmentService.gs](src/EnrichmentService.gs) conserva `<header>` al limpiar HTML (captura `United States only`), inspecciona `himalayas.app` o vacantes sin confirmación mundial y aumenta `MAX_DEEP_FETCH` a `12`.
+* **Changed:** [src/Config.gs](src/Config.gs) amplía `MAX_ENRICH_CANDIDATES` a `60`, Remotive a `limit=100` e incorpora categorías técnicas de WeWorkRemotely; [src/Main.gs](src/Main.gs) agrega `prioritizeCandidates` para priorizar Español y fuentes `Worldwide` confirmadas.
+* **Changed:** `isRestrictedLocation` e `isRestrictedRegion` en [src/TextSanitizer.gs](src/TextSanitizer.gs) bloquean `united states only`, códigos ISO combinados (`GB`, `US, CA`) y evitan falsos positivos en descripciones globales sin restricción de país.
+* **Changed:** Versión actualizada a `2.7.1` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+
+---
+
+## [2.7.0] - 2026-12-03
+### 🌍 Acceso Remoto Global Obligatorio (Sin Restricción de País ni Bloqueo de Idiomas)
+#### Planeación y Causa Raíz
+Se redefinió el criterio del portal para evitar cualquier regionalización cerrada y eliminar falsos descartes por detección de idiomas:
+1. Toda vacante admitida debe ser 100% remota y accesible **desde cualquier parte del mundo** (`Global`, `Worldwide`, `Anywhere`, sin restricción de país ni zona cerrada).
+2. El filtro regional debía rechazar ofertas atadas a cualquier país o región cerrada (UK, Brasil/SP, Filipinas/PH, EE.UU., Europa/EMEA, Canadá, Australia, ni un país individual).
+3. El idioma **no** debe bloquear ofertas válidas globales: se prioriza Español en ordenamiento y presentación, permitiendo Inglés u otros idiomas cuando cumplen acceso remoto mundial.
+
+#### Cambios Implementados
+* **Changed:** `isExcludedRole` en [src/TextSanitizer.gs](src/TextSanitizer.gs) deja de descartar por idioma y se enfoca en rechazar ofertas presenciales/híbridas, fraudes o restringidas por país/región mediante `isRestrictedLocation` e `isRestrictedRegion` ampliados.
+* **Changed:** [src/WebController.gs](src/WebController.gs) (`resolvePortalLanguage`, `buildPortalRow`, `getPortalData`) acepta `Español`, `Inglés` y `Otro`, oculta toda vacante con restricción de país/región y ordena mostrando Español primero.
+* **Changed:** [src/PortalHtml.gs](src/PortalHtml.gs) activa por defecto la vista global ordenada (`Todas - Global`), mantiene pestañas `En Español` e `Inglés / Otros idiomas` y retira el filtro de países locales.
+* **Changed:** [src/GeminiService.gs](src/GeminiService.gs), [src/FeedsService.gs](src/FeedsService.gs), [src/GmailService.gs](src/GmailService.gs), [src/EnrichmentService.gs](src/EnrichmentService.gs) y [src/DatabaseService.gs](src/DatabaseService.gs) normalizan a `Global / Remoto` y exigen alcance mundial sin restricción de país.
+* **Changed:** Versión actualizada a `2.7.0` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+
+---
+
+## [2.6.7] - 2026-12-03
+### 🇵🇭🇧🇷 Refuerzo contra Portugués Sutil (`Pleno` / `SP`), Tagalog/Filipino y Filipinas
+#### Planeación y Causa Raíz
+Se identificaron casos reales en producción donde vacantes brasileñas y filipinas evadían los filtros previos:
+1. Títulos en portugués sin tildes (`"Analista de Infraestrutura Cloud Pleno (Home Office/ Brasil)"`, `"Executivo de Contas - Pleno - Home Office SP"`) cuya descripción ya había sido resumida en español o inglés por Gemini con `ubicacion: "LATAM"`.
+2. La expresión `(Home Office/ Brasil)` usaba separador `/` y no era capturada por el patrón de etiquetas del título ni por vocabulario léxico de portugués (`infraestrutura`, `executivo`, `contas`, `pleno`, `home office sp`).
+3. Ofertas en filipino/tagalog o restringidas exclusivamente a Filipinas (`(PH)`, `Manila`, `Philippines only`).
+
+#### Cambios Implementados
+* **Added:** `hasFilipinoMarkers` y ampliación léxica de `hasPortugueseMarkers` (`infraestrutura`, `executivo`, `de contas`, `pleno`, `vendas`, `suporte`, `projetos`, `de dados`, `home office sp/rj`, etc.) en [src/TextSanitizer.gs](src/TextSanitizer.gs).
+* **Changed:** `isRestrictedLocation` e `isRestrictedRegion` en [src/TextSanitizer.gs](src/TextSanitizer.gs) ahora aplican coincidencia directa de países/ciudades en el título sin depender de delimitadores, reconocen separadores `/` y códigos `SP`/`RJ`/`PH`, y bloquean ofertas restringidas a Filipinas/Manila/Cebu/PH.
+* **Changed:** Endurecida la regla de [src/GeminiService.gs](src/GeminiService.gs) para impedir traducir vacantes de Brasil, Portugal o Filipinas.
+* **Changed:** Versión actualizada a `2.6.7` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+
+---
+
+## [2.6.6] - 2026-12-03
+### 🌎 Bloqueo Estricto de Portugués y Regiones No-LATAM (UK, Brasil, US-only, Europa)
+#### Planeación y Causa Raíz
+Se detectó que reaparecieron vacantes en portugués y ofertas regionalizadas fuera del público objetivo (UK, Brasil, EE.UU. exclusivo o Europa):
+1. `isForeignLanguage` en [src/TextSanitizer.gs](src/TextSanitizer.gs) detectaba neerlandés, alemán y francés, pero carecía de reglas para portugués (`ã`, `õ`, `ç`, `vaga`, `desenvolvedor`, `atendimento`, `não`, `você`, etc.).
+2. Ningún módulo filtraba de forma determinista el campo de ubicación o restricciones geográficas de país (`UK`, `United Kingdom`, `Brazil`, `Brasil`, `US Only`, `EMEA`, `Europe`) en feeds, JSON-LD, base de datos o portal web.
+3. `parseJobPostingNode` en [src/EnrichmentService.gs](src/EnrichmentService.gs) ignoraba `applicantLocationRequirements`.
+
+#### Cambios Implementados
+* **Added:** `hasPortugueseMarkers` y ampliación de `isForeignLanguage` en [src/TextSanitizer.gs](src/TextSanitizer.gs) para descartar vacantes redactadas en portugués o que exijan portugués.
+* **Added:** `isRestrictedLocation` e `isRestrictedRegion` en [src/TextSanitizer.gs](src/TextSanitizer.gs), integradas en `isExcludedRole(title, text, location)` para bloquear ofertas restringidas a UK, Brasil, US-only, Europa/EMEA, Canadá y Australia.
+* **Changed:** [src/EnrichmentService.gs](src/EnrichmentService.gs) extrae `applicantLocationRequirements` de `JSON-LD JobPosting` y descarta restricciones no-LATAM.
+* **Changed:** [src/WebController.gs](src/WebController.gs), [src/DatabaseService.gs](src/DatabaseService.gs), [src/FeedsService.gs](src/FeedsService.gs), [src/GmailService.gs](src/GmailService.gs), [src/GeminiService.gs](src/GeminiService.gs) y [src/Main.gs](src/Main.gs) aplican `isExcludedRole(..., location)` en cada fase y refuerzan la instrucción en Gemini para excluir explícitamente Brasil/Portugués y Reino Unido.
+* **Changed:** Versión actualizada a `2.6.6` en [src/Config.gs](src/Config.gs) y compilado [codigo.gs](codigo.gs).
+
+---
+
 ## [2.6.5] - 2026-12-03
 ### 🎯 Cero Tolerancia a Vacantes Locales (Portal y Base de Datos 100% Remotos)
 #### Planeación y Causa Raíz
