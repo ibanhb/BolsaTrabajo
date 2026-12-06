@@ -6,6 +6,33 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [2.8.2] - 2026-12-05
+### 🧹 Cero Auto-Validación por `"Global / Remoto"` y Etiquetado Limpio en Correos
+#### Planeación y Causa Raíz
+Se detectó que filas provenientes de Gmail o reparaciones históricas con la plantilla `"Oportunidad para ... en ... Consulta los detalles en el enlace oficial."` y `ubicacion: "Global / Remoto"` seguían apareciendo en el portal y duplicaban la palabra `"Remoto"` en ambas insignias (`Remoto` + `Global / Remoto`), ya que `stripSyntheticRemoteText` no limpiaba `"Global / Remoto"` al evaluar `hasRemoteIndications()`.
+
+#### Cambios Implementados
+* **Changed:** `stripSyntheticRemoteText` en [src/TextSanitizer.gs](src/TextSanitizer.gs) elimina también `"Global / Remoto"`, impidiendo que filas sin evidencia real en título o descripción se auto-validen como remotas.
+* **Changed:** [src/DatabaseService.gs](src/DatabaseService.gs) (`sanitizeExistingRow`) descarta filas reparadas sin enlace o descripción válida y normaliza ubicaciones confirmadas a `Global` sin repetir `"/ Remoto"`.
+* **Changed:** [src/GmailService.gs](src/GmailService.gs) deja de rellenar `"Global / Remoto"` por defecto en extractores IA/HTML/texto y conserva el dato real hasta su curaduría; [src/GeminiService.gs](src/GeminiService.gs) exige confirmación mundial en correos generales y emite `ubicacion: "Global"`.
+* **Changed:** [src/WebController.gs](src/WebController.gs), [src/FeedsService.gs](src/FeedsService.gs) y [src/EnrichmentService.gs](src/EnrichmentService.gs) limpian `"/ Remoto"` de `ubicacion` para evitar insignias duplicadas.
+* **Changed:** Versión actualizada a `2.8.2` en [src/Config.gs](src/Config.gs).
+
+---
+
+## [2.8.1] - 2026-12-05
+### ⚡ Resiliencia Multi-Modelo en Gemini (`gemini-4-hydrogen` + Fallback Automático)
+#### Planeación y Causa Raíz
+El uso exclusivo de `gemini-3.1-flash-lite` en 5 lotes paralelos simultáneos (`GEMINI_BATCH_SIZE = 15`) generaba saturación por cuota/RPM (`429` / `503`) al no contar con respaldo automático hacia otros modelos vigentes de Google AI Studio.
+
+#### Cambios Implementados
+* **Added:** `GEMINI_MODELS_DEFAULT` (`["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.1-flash-lite"]`) y `getGeminiModelChain()` en [src/Config.gs](src/Config.gs), permitiendo definir un modelo principal personalizado mediante la propiedad de script `GEMINI_MODEL`.
+* **Changed:** `fetchGeminiBatchesWithFallback`, `curateJobsWithGemini` y `callGeminiApi` en [src/GeminiService.gs](src/GeminiService.gs) ahora reintentan automáticamente los lotes fallidos (`429`, `503`, `404` o red) con el siguiente modelo disponible en la cadena.
+* **Changed:** Aumentado `GEMINI_BATCH_SIZE` a `25` en [src/Config.gs](src/Config.gs) para reducir un 40% las peticiones paralelas por minuto sin recortar el tope de `75` candidatas.
+* **Changed:** Actualizada la guía en [README.md](README.md) y subida la versión a `2.8.1` en [src/Config.gs](src/Config.gs).
+
+---
+
 ## [2.8.0] - 2026-12-05
 ### 👁️ Contador de Vistas por Vacante y Marcador de Reporte (Pulgar Abajo / Expiración 24h)
 #### Planeación y Causa Raíz

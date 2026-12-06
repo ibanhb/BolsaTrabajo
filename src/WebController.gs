@@ -45,7 +45,7 @@ function buildPortalRow(row) {
   const rawCat = String(row[8] || detectCategory(title, row[5])).trim();
   return {
     fecha: dateStr, titulo: title, empresa: String(row[2] || 'Empresa').trim(),
-    modalidad: "Remoto", ubicacion: stripSyntheticRemoteText(rawLoc) || 'Global / Remoto',
+    modalidad: "Remoto", ubicacion: stripSyntheticRemoteText(rawLoc).replace(/\s*\/\s*remoto/gi, '').trim() || 'Global',
     requisitos: cleanSyntheticReqs(row[5], true), enlace: link, idioma: lang,
     categoria: rawCat === 'General / Remoto' ? 'General' : rawCat,
     vistas: Math.max(0, parseInt(row[9] || 0, 10) || 0),

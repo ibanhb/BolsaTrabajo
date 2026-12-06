@@ -177,6 +177,7 @@ Si deseas clonar esta solución para ofrecerla como un servicio llave en mano a 
 2. Crea los 10 archivos de la carpeta `src/` en el panel de Apps Script y ajusta `PALABRAS_CLAVE` (y opcionalmente `GMAIL_LABEL_NAME`) en `Config.gs` según los nichos de tu proyecto.
 3. En **Configuración del proyecto (⚙️) > Propiedades de la secuencia de comandos**, agrega las propiedades privadas de tu entorno:
    * `GEMINI_API_KEY`: Tu clave de Gemini AI Studio.
+   * `GEMINI_MODEL`: Modelo principal opcional (por defecto `gemini-4-hydrogen` con fallback automático a `gemini-3.8-flash` y `gemini-3.1-flash-lite`).
    * `SPREADSHEET_ID`: El ID de tu hoja de cálculo (opcional si el script vive vinculado dentro de la misma hoja).
    * `SHEET_NAME`: El nombre exacto de la pestaña destino (opcional; si se omite usa la primera pestaña).
 

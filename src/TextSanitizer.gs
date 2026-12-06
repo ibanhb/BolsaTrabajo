@@ -155,6 +155,7 @@ function stripSyntheticRemoteText(text) {
     .replace(/vacante remota en[^.]*\./gi, '')
     .replace(/latam\s*\/\s*remoto/gi, '')
     .replace(/general\s*\/\s*remoto/gi, '')
+    .replace(/global\s*\/\s*remoto/gi, '')
     .trim();
 }
 

@@ -60,28 +60,25 @@ function normalizeModality(rawMod, title, reqs, loc, link) {
 function sanitizeJobRow(job, dateMap, today) {
   let link = String(job.enlace || '').trim();
   let reqs = String(job.requisitos || '').trim();
-  let loc = String(job.ubicacion || 'Global / Remoto').trim();
+  let loc = String(job.ubicacion || 'Global').trim();
   const title = String(job.titulo || '').trim();
   const company = String(job.empresa || '').trim();
 
   if (!/^https?:\/\//i.test(link) && /^https?:\/\//i.test(reqs)) {
-    const tempUrl = reqs;
-    reqs = loc.length > 25 ? loc : `Oportunidad laboral en ${company || 'empresa destacada'}.`;
-    link = tempUrl;
+    link = reqs;
+    reqs = loc.length > 25 ? loc : '';
   }
   if (!/^https?:\/\//i.test(link) && !/^mailto:/i.test(link)) return null;
   if (isExcludedRole(title, reqs, loc, link)) return null;
   const mod = normalizeModality(job.modalidad, title, reqs, loc, link);
   if (!mod) return null;
 
-  if (loc.length > 30 || loc.toLowerCase().includes("vacante")) loc = "Global / Remoto";
   reqs = cleanSyntheticReqs(reqs, true);
-  if (/^https?:\/\//i.test(reqs) || !reqs) reqs = `Oportunidad en ${company}. Revisa los detalles en el enlace.`;
-
+  if (/^https?:\/\//i.test(reqs) || !reqs) return null;
+  const cleanLoc = stripSyntheticRemoteText(loc).replace(/\s*\/\s*remoto/gi, '').trim() || 'Global';
+  const safeLoc = (cleanLoc.length > 30 || cleanLoc.toLowerCase().includes("vacante")) ? "Global" : cleanLoc;
   const date = parseYmdDate(dateMap.get(link) || job.fecha) || today;
-  const lang = job.idioma || detectLanguage(title, link, "");
-  const rawCat = job.categoria || detectCategory(title, reqs);
-  return [date, title, company, mod, loc, reqs, link, lang, rawCat, 0, ""];
+  return [date, title, company, mod, safeLoc, reqs, link, job.idioma || detectLanguage(title, link, ""), job.categoria || detectCategory(title, reqs), 0, ""];
 }
 
 /**
@@ -93,25 +90,22 @@ function sanitizeExistingRow(row) {
   company = String(company || '').trim();
   link = String(link || '').trim();
   reqs = String(reqs || '').trim();
-  loc = String(loc || 'Global / Remoto').trim();
+  loc = String(loc || '').trim();
   if (!title && !link) return null;
   const modNorm = normalizeText(mod || "");
   if (modNorm.includes("presencial") || modNorm.includes("hibrid") || isExcludedRole(title, reqs, loc, link)) return null;
-  if (!/^https?:\/\//i.test(link) && /^https?:\/\//i.test(reqs)) {
-    link = reqs;
-    reqs = `Oportunidad para ${title} en ${company || 'empresa destacada'}. Consulta los detalles en el enlace oficial.`;
-    loc = "Global / Remoto";
-  }
+  if (!/^https?:\/\//i.test(link) && /^https?:\/\//i.test(reqs)) return null;
   if (!isConfirmedRemote(title, reqs, loc, link)) return null;
-  if (loc.length > 30 || loc.toLowerCase().includes("vacante") || loc.toLowerCase().includes("himalayas")) loc = "Global / Remoto";
+  let cleanLoc = stripSyntheticRemoteText(loc).replace(/\s*\/\s*remoto/gi, '').trim() || 'Global';
+  if (cleanLoc.length > 30 || cleanLoc.toLowerCase().includes("vacante") || cleanLoc.toLowerCase().includes("himalayas")) cleanLoc = "Global";
   reqs = cleanSyntheticReqs(reqs, true);
-  if (/^https?:\/\//i.test(reqs) || !reqs) reqs = `Oportunidad en ${company || 'empresa destacada'}. Revisa los requisitos en el enlace.`;
+  if (/^https?:\/\//i.test(reqs) || !reqs) return null;
   const safeDate = parseYmdDate(date) || Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");
   if (isReportExpired(reportDate) && !isRecentDate(safeDate, DIAS_MAXIMOS_FEEDS)) return null;
   const rawCat = cat || detectCategory(title, reqs);
   const safeCat = rawCat === 'General / Remoto' ? 'General' : rawCat;
   const safeReport = reportDate instanceof Date ? reportDate.toISOString() : String(reportDate || '').trim();
-  return [safeDate, title, company, "Remoto", loc, reqs, link, detectLanguage(title, link, ""), safeCat, Math.max(0, parseInt(vistas || 0, 10) || 0), safeReport];
+  return [safeDate, title, company, "Remoto", cleanLoc, reqs, link, detectLanguage(title, link, ""), safeCat, Math.max(0, parseInt(vistas || 0, 10) || 0), safeReport];
 }
 
 /**

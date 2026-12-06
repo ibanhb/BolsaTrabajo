@@ -2,14 +2,15 @@
 // MÓDULO: CONFIGURACIÓN GENERAL DEL SISTEMA (Config.gs)
 // ========================================================
 
-const VERSION_SISTEMA = "2.8.0";
+const VERSION_SISTEMA = "2.8.2";
 const DIAS_MAXIMOS_FEEDS = 7; // Ingesta de feeds y Gmail: analiza solo vacantes de los últimos 7 días
 const DIAS_MAXIMOS_PORTAL = 15; // Portal Web: muestra ofertas de hasta 15 días y luego se ocultan
 const HORAS_EXPIRACION_REPORTE = 24; // Horas antes de ocultar del portal una vacante marcada con pulgar abajo
 const DIAS_MAXIMOS = DIAS_MAXIMOS_PORTAL; // Compatibilidad retroactiva
 const MAX_ENRICH_CANDIDATES = 75; // Máximo de vacantes candidatas priorizadas para curaduría
 const MAX_DEEP_FETCH = 12; // Tope de URLs a inspeccionar vía Deep Fetch HTML
-const GEMINI_BATCH_SIZE = 15; // Lote por petición paralela a Gemini
+const GEMINI_BATCH_SIZE = 25; // Lote por petición paralela (reduce consumo RPM en Gemini)
+const GEMINI_MODELS_DEFAULT = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.1-flash-lite"];
 const FILTRAR_SOLO_ESPANOL = false; // Permite vacantes en español y en inglés elegibles para LATAM
 
 // Feeds RSS / Atom para vacantes remotas
@@ -112,5 +113,20 @@ function getTargetSheet() {
   } catch (error) {
     Logger.log("Error crítico al abrir Google Sheets: " + error.message);
     return null;
+  }
+}
+
+/**
+ * Retorna la lista priorizada de modelos Gemini activos leyendo opcionalmente GEMINI_MODEL.
+ * @return {string[]} Arreglo ordenado de modelos para fallback automático.
+ */
+function getGeminiModelChain() {
+  const defaults = typeof GEMINI_MODELS_DEFAULT !== 'undefined' ? GEMINI_MODELS_DEFAULT : ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.1-flash-lite"];
+  try {
+    const custom = String(PropertiesService.getScriptProperties().getProperty("GEMINI_MODEL") || "").trim();
+    if (!custom) return [...defaults];
+    return [custom, ...defaults.filter(m => m !== custom)];
+  } catch (e) {
+    return [...defaults];
   }
 }

@@ -114,7 +114,7 @@ function processSingleRssItem(item, isAtom, ns, existingLinks, dateMap) {
   dateMap.set(link, fecha);
   return {
     title: data.title, link, fechaPublicacion: fecha, modalidad: "Remoto",
-    location: ww ? (data.region || 'Global / Remoto') : '',
+    location: ww ? (data.region || 'Global') : '',
     worldwideConfirmed: ww,
     description: fullDesc.substring(0, 1800),
     idioma: detectLanguage(data.title, link, fullDesc), source: "RSS"
@@ -181,7 +181,7 @@ function mapSingleJsonJob(job, fuente, existingLinks, dateMap) {
   dateMap.set(link, fecha);
   return {
     title, link, fechaPublicacion: fecha, modalidad,
-    location: rawLoc || (ww ? 'Global / Remoto' : ''),
+    location: rawLoc || (ww ? 'Global' : ''),
     worldwideConfirmed: ww,
     description: rawDesc.substring(0, 1800),
     idioma: detectLanguage(title, link, rawDesc), source: fuente.name

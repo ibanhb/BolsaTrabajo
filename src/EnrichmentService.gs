@@ -123,7 +123,7 @@ function applyEnrichmentToJob(job, html) {
     title,
     company,
     modalidad: 'Remoto',
-    location: job.location || 'Global / Remoto',
+    location: job.location || 'Global',
     description: fullDesc.substring(0, 1800)
   };
 }

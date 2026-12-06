@@ -5,8 +5,9 @@
 /**
  * Construye el objeto de petición HTTP para UrlFetchApp hacia la API de Gemini.
  */
-function buildGeminiFetchReq(systemPrompt, jobsChunk, apiKey, responseSchema) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${apiKey}`;
+function buildGeminiFetchReq(systemPrompt, jobsChunk, apiKey, responseSchema, modelName) {
+  const model = modelName || (typeof getGeminiModelChain === 'function' ? getGeminiModelChain()[0] : 'gemini-4-hydrogen');
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
   const textPrompt = jobsChunk ? `${systemPrompt}\n\nOfertas:\n${JSON.stringify(jobsChunk)}` : systemPrompt;
   const genConfig = { temperature: 0.1, responseMimeType: "application/json" };
   if (responseSchema) genConfig.responseSchema = responseSchema;
@@ -18,31 +19,48 @@ function buildGeminiFetchReq(systemPrompt, jobsChunk, apiKey, responseSchema) {
 }
 
 /**
- * Filtra y enriquece las vacantes candidatas en lotes paralelos para análisis profundo rápido.
+ * Ejecuta lotes en paralelo con fallback automático de modelos ante errores 429, 503 o 404.
+ */
+function fetchGeminiBatchesWithFallback(prompt, chunks, apiKey, schema) {
+  const models = typeof getGeminiModelChain === 'function' ? getGeminiModelChain() : ['gemini-4-hydrogen'];
+  const aprobadas = [];
+  let pending = chunks.map((_, i) => i);
+
+  for (let m = 0; m < models.length && pending.length > 0; m++) {
+    const model = models[m];
+    const reqs = pending.map(idx => buildGeminiFetchReq(prompt, chunks[idx], apiKey, schema, model));
+    const responses = executeConcurrentRequests(reqs, false);
+    const nextPending = [];
+
+    responses.forEach((res, i) => {
+      if (res && res.getResponseCode() === 200) {
+        aprobadas.push(...parseGeminiResponse(res.getContentText()));
+      } else {
+        const code = res ? res.getResponseCode() : 'red';
+        Logger.log(`Fallback Gemini (${model} -> HTTP ${code}) en lote ${pending[i] + 1}`);
+        nextPending.push(pending[i]);
+      }
+    });
+    pending = nextPending;
+  }
+  return aprobadas;
+}
+
+/**
+ * Filtra y enriquece las vacantes candidatas en lotes paralelos con fallback multi-modelo.
  */
 function curateJobsWithGemini(candidateJobs) {
   const apiKey = getGeminiApiKey();
   if (!apiKey || !candidateJobs || candidateJobs.length === 0) return [];
 
-  const batchSize = typeof GEMINI_BATCH_SIZE !== 'undefined' ? GEMINI_BATCH_SIZE : 15;
+  const batchSize = typeof GEMINI_BATCH_SIZE !== 'undefined' ? GEMINI_BATCH_SIZE : 25;
   const cap = typeof MAX_ENRICH_CANDIDATES !== 'undefined' ? MAX_ENRICH_CANDIDATES : 75;
   const pool = candidateJobs.slice(0, cap);
-  const prompt = buildSystemPrompt();
-  const schema = getGeminiResponseSchema();
-  const reqs = [];
+  const chunks = [];
 
-  for (let i = 0; i < pool.length; i += batchSize) {
-    reqs.push(buildGeminiFetchReq(prompt, pool.slice(i, i + batchSize), apiKey, schema));
-  }
-
-  const responses = executeConcurrentRequests(reqs, false);
-  const aprobadas = [];
-  responses.forEach(res => {
-    if (res && res.getResponseCode() === 200) aprobadas.push(...parseGeminiResponse(res.getContentText()));
-    else if (res) Logger.log(`Aviso lote Gemini HTTP ${res.getResponseCode()}: ${res.getContentText().substring(0, 180)}`);
-  });
-
-  Logger.log(`Gemini aprobó ${aprobadas.length} de ${pool.length} vacantes (${reqs.length} lotes en paralelo).`);
+  for (let i = 0; i < pool.length; i += batchSize) chunks.push(pool.slice(i, i + batchSize));
+  const aprobadas = fetchGeminiBatchesWithFallback(buildSystemPrompt(), chunks, apiKey, getGeminiResponseSchema());
+  Logger.log(`Gemini aprobó ${aprobadas.length} de ${pool.length} vacantes (${chunks.length} lotes máx. por modelo).`);
   return aprobadas;
 }
 
@@ -84,7 +102,7 @@ function getPromptNiches() {
 function getPromptRules() {
   return [
     "2. ACCESO 100% REMOTO GLOBAL (SIN RESTRICCIÓN DE PAÍS): Admite ÚNICAMENTE vacantes 100% remotas accesibles desde CUALQUIER PARTE DEL MUNDO (Worldwide, Global, Anywhere, o cuando worldwideConfirmed sea true sin restricción en el texto).",
-    "3. CERO REGIONALIZACIONES POR PAÍS: DESCARTA si aparece 'United States only', 'US only', 'UK only', Brasil, Filipinas, Europa/EMEA, Canadá, Australia o un solo país específico. A toda aprobada ponle modalidad: 'Remoto' y ubicacion: 'Global / Remoto'.",
+    "3. CERO REGIONALIZACIONES POR PAÍS: Si la oferta proviene de un correo o portal general sin confirmación explícita de trabajo mundial ('Worldwide', 'Anywhere', 'Todo el mundo', 'Global') o está limitada a un país/ciudad/región (US-only, UK, Brasil, Filipinas, México, LATAM exclusivo, Europa/EMEA), DESCÁRTALA. Para las aprobadas usa modalidad: 'Remoto', ubicacion: 'Global' e incluye en requisitos el indicio remoto real.",
     "4. IDIOMA FLEXIBLE (PREFERENCIA ESPAÑOL): Se prefiere Español, pero se admiten Inglés u otros idiomas si cumplen acceso remoto mundial. Sintetiza los requisitos en español indicando el idioma requerido si no es español.",
     "5. REQUISITOS ÚTILES: Resume herramientas/stack, experiencia requerida y sueldo (si aparece), sin inventar datos."
   ].join("\n");
@@ -122,13 +140,18 @@ function getGeminiResponseSchema() {
  * Realiza la llamada HTTP a la API de Google Gemini con responseSchema opcional.
  */
 function callGeminiApi(systemPrompt, jobsChunk, apiKey, responseSchema) {
-  const req = buildGeminiFetchReq(systemPrompt, jobsChunk, apiKey, responseSchema);
-  try {
-    return UrlFetchApp.fetch(req.url, req).getContentText();
-  } catch (e) {
-    Logger.log("Error de conexión con la API de Gemini: " + e.message);
-    return null;
+  const models = typeof getGeminiModelChain === 'function' ? getGeminiModelChain() : ['gemini-4-hydrogen'];
+  for (let i = 0; i < models.length; i++) {
+    const req = buildGeminiFetchReq(systemPrompt, jobsChunk, apiKey, responseSchema, models[i]);
+    try {
+      const res = UrlFetchApp.fetch(req.url, req);
+      if (res && res.getResponseCode() === 200) return res.getContentText();
+      Logger.log(`Fallback callGeminiApi (${models[i]} -> HTTP ${res ? res.getResponseCode() : 'sin respuesta'})`);
+    } catch (e) {
+      Logger.log(`Error con ${models[i]}: ${e.message}`);
+    }
   }
+  return null;
 }
 
 /**

@@ -59,7 +59,7 @@ function mapEmailAiJobs(items, fecha, existingLinks, dateMap) {
     dateMap.set(link, fecha);
     result.push({
       title, company: String(item.empresa || "").trim(), link, fechaPublicacion: fecha,
-      modalidad: "Remoto", location: loc || "Global / Remoto",
+      modalidad: "Remoto", location: loc, worldwideConfirmed: isWorldwideText(`${title} ${desc} ${loc}`),
       description: desc.substring(0, 1200), idioma: detectLanguage(title, link, desc), source: "Correo / Gmail"
     });
   });
@@ -73,8 +73,8 @@ function extractEmailJobsWithAi(subject, sender, fecha, structuredText, existing
   const apiKey = typeof getGeminiApiKey === "function" ? getGeminiApiKey() : "";
   if (!apiKey || !structuredText || !structuredText.includes("[URL:")) return null;
   const prompt = [
-    "Extrae ÚNICAMENTE vacantes 100% REMOTAS accesibles desde CUALQUIER PARTE DEL MUNDO (sin restricción de país ni presencialidad); pon ubicacion: 'Global / Remoto'.",
-    "Se prefiere Español, pero admite cualquier idioma si es remoto global; ignora botones UI y descarta empleos locales, híbridos o limitados a un solo país.",
+    "Extrae ÚNICAMENTE vacantes 100% REMOTAS reales del correo; conserva en ubicacion el lugar exacto que indique el correo (o '' si no dice) SIN inventar 'Global'.",
+    "Se prefiere Español, pero admite otros idiomas si es remoto; ignora botones UI y descarta empleos presenciales, híbridos o limitados a una ciudad/país local sin teletrabajo mundial.",
     `Asunto: ${subject} | Remitente: ${sender}\nContenido:\n${structuredText}`
   ].join("\n\n");
   const schema = {
@@ -154,10 +154,11 @@ function buildHtmlJobMatch(match, htmlBody, subject, fecha, existingLinks, dateM
   const isRemote = isExplicitlyRemote(cardText);
   if (!isRemoteBoardUrl(url) && !isRemote) return null;
 
+  const ww = isWorldwideText(cardText);
   dateMap.set(url, fecha);
   return {
     title: texto, link: url, fechaPublicacion: fecha, modalidad: "Remoto",
-    location: 'Global / Remoto',
+    location: ww ? 'Global' : '', worldwideConfirmed: ww,
     description: snippet.length > 25 ? `Detalle: ${snippet.substring(0, 450)}` : `Oferta vía correo: ${texto}`,
     idioma: detectLanguage(texto, url, snippet), source: "Correo / Gmail"
   };
@@ -196,10 +197,12 @@ function extractPlainTextJob(plainBody, subject, sender, fecha, existingLinks, d
   }
 
   if (existingLinks.has(link)) return [];
+  const ww = isWorldwideText(`${subject} ${plainBody}`);
   dateMap.set(link, fecha);
 
   return [{
-    title: subject, link: link, fechaPublicacion: fecha, modalidad: "Remoto", location: 'Global / Remoto',
+    title: subject, link: link, fechaPublicacion: fecha, modalidad: "Remoto", location: ww ? 'Global' : '',
+    worldwideConfirmed: ww,
     description: `Contacto: ${sender}. ${plainBody.substring(0, 600).replace(/\s+/g, ' ')}`,
     idioma: detectLanguage(subject, link, plainBody), source: "Correo / Gmail"
   }];
