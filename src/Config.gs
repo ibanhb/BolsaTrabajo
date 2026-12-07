@@ -2,13 +2,15 @@
 // MÓDULO: CONFIGURACIÓN GENERAL DEL SISTEMA (Config.gs)
 // ========================================================
 
-const VERSION_SISTEMA = "2.8.2";
+const VERSION_SISTEMA = "2.8.4";
 const DIAS_MAXIMOS_FEEDS = 7; // Ingesta de feeds y Gmail: analiza solo vacantes de los últimos 7 días
 const DIAS_MAXIMOS_PORTAL = 15; // Portal Web: muestra ofertas de hasta 15 días y luego se ocultan
 const HORAS_EXPIRACION_REPORTE = 24; // Horas antes de ocultar del portal una vacante marcada con pulgar abajo
 const DIAS_MAXIMOS = DIAS_MAXIMOS_PORTAL; // Compatibilidad retroactiva
 const MAX_ENRICH_CANDIDATES = 75; // Máximo de vacantes candidatas priorizadas para curaduría
 const MAX_DEEP_FETCH = 12; // Tope de URLs a inspeccionar vía Deep Fetch HTML
+const MAX_GMAIL_AI_THREADS = 5; // Tope de correos recientes analizados en paralelo con IA
+const MAX_EXECUTION_MS = 270000; // Presupuesto máximo por ejecución (4.5 min < 6 min límite GAS)
 const GEMINI_BATCH_SIZE = 25; // Lote por petición paralela (reduce consumo RPM en Gemini)
 const GEMINI_MODELS_DEFAULT = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.1-flash-lite"];
 const FILTRAR_SOLO_ESPANOL = false; // Permite vacantes en español y en inglés elegibles para LATAM

@@ -2,11 +2,29 @@
 // MÓDULO: CURACIÓN Y FILTRADO PROFUNDO CON IA (GeminiService.gs)
 // ========================================================
 
+const UNAVAILABLE_GEMINI_MODELS = new Set();
+
+/**
+ * Reinicia el estado de modelos descartados para iniciar una nueva corrida limpia.
+ */
+function resetGeminiModelState() {
+  UNAVAILABLE_GEMINI_MODELS.clear();
+}
+
+/**
+ * Retorna los modelos Gemini activos omitiendo los que ya devolvieron 429 o 404 en esta corrida.
+ */
+function getActiveGeminiModels() {
+  const chain = typeof getGeminiModelChain === 'function' ? getGeminiModelChain() : ['gemini-4-hydrogen'];
+  const active = chain.filter(m => !UNAVAILABLE_GEMINI_MODELS.has(m));
+  return active.length > 0 ? active : chain;
+}
+
 /**
  * Construye el objeto de petición HTTP para UrlFetchApp hacia la API de Gemini.
  */
 function buildGeminiFetchReq(systemPrompt, jobsChunk, apiKey, responseSchema, modelName) {
-  const model = modelName || (typeof getGeminiModelChain === 'function' ? getGeminiModelChain()[0] : 'gemini-4-hydrogen');
+  const model = modelName || getActiveGeminiModels()[0];
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
   const textPrompt = jobsChunk ? `${systemPrompt}\n\nOfertas:\n${JSON.stringify(jobsChunk)}` : systemPrompt;
   const genConfig = { temperature: 0.1, responseMimeType: "application/json" };
@@ -19,30 +37,41 @@ function buildGeminiFetchReq(systemPrompt, jobsChunk, apiKey, responseSchema, mo
 }
 
 /**
- * Ejecuta lotes en paralelo con fallback automático de modelos ante errores 429, 503 o 404.
+ * Ejecuta lotes en paralelo contra Gemini con fallback y bloqueo por ejecución de modelos 429/404.
  */
-function fetchGeminiBatchesWithFallback(prompt, chunks, apiKey, schema) {
-  const models = typeof getGeminiModelChain === 'function' ? getGeminiModelChain() : ['gemini-4-hydrogen'];
-  const aprobadas = [];
-  let pending = chunks.map((_, i) => i);
+function fetchGeminiRawBatches(buildReqFn, count) {
+  const models = getActiveGeminiModels();
+  const rawResults = new Array(count).fill(null);
+  let pending = Array.from({ length: count }, (_, i) => i);
 
   for (let m = 0; m < models.length && pending.length > 0; m++) {
     const model = models[m];
-    const reqs = pending.map(idx => buildGeminiFetchReq(prompt, chunks[idx], apiKey, schema, model));
+    const reqs = pending.map(idx => buildReqFn(model, idx));
     const responses = executeConcurrentRequests(reqs, false);
     const nextPending = [];
 
     responses.forEach((res, i) => {
       if (res && res.getResponseCode() === 200) {
-        aprobadas.push(...parseGeminiResponse(res.getContentText()));
+        rawResults[pending[i]] = res.getContentText();
       } else {
         const code = res ? res.getResponseCode() : 'red';
+        if (code === 429 || code === 404) UNAVAILABLE_GEMINI_MODELS.add(model);
         Logger.log(`Fallback Gemini (${model} -> HTTP ${code}) en lote ${pending[i] + 1}`);
         nextPending.push(pending[i]);
       }
     });
     pending = nextPending;
   }
+  return rawResults;
+}
+
+/**
+ * Ejecuta lotes de curación en paralelo con fallback automático de modelos.
+ */
+function fetchGeminiBatchesWithFallback(prompt, chunks, apiKey, schema) {
+  const raws = fetchGeminiRawBatches((model, idx) => buildGeminiFetchReq(prompt, chunks[idx], apiKey, schema, model), chunks.length);
+  const aprobadas = [];
+  raws.forEach(raw => { if (raw) aprobadas.push(...parseGeminiResponse(raw)); });
   return aprobadas;
 }
 
@@ -104,7 +133,7 @@ function getPromptRules() {
     "2. ACCESO 100% REMOTO GLOBAL (SIN RESTRICCIÓN DE PAÍS): Admite ÚNICAMENTE vacantes 100% remotas accesibles desde CUALQUIER PARTE DEL MUNDO (Worldwide, Global, Anywhere, o cuando worldwideConfirmed sea true sin restricción en el texto).",
     "3. CERO REGIONALIZACIONES POR PAÍS: Si la oferta proviene de un correo o portal general sin confirmación explícita de trabajo mundial ('Worldwide', 'Anywhere', 'Todo el mundo', 'Global') o está limitada a un país/ciudad/región (US-only, UK, Brasil, Filipinas, México, LATAM exclusivo, Europa/EMEA), DESCÁRTALA. Para las aprobadas usa modalidad: 'Remoto', ubicacion: 'Global' e incluye en requisitos el indicio remoto real.",
     "4. IDIOMA FLEXIBLE (PREFERENCIA ESPAÑOL): Se prefiere Español, pero se admiten Inglés u otros idiomas si cumplen acceso remoto mundial. Sintetiza los requisitos en español indicando el idioma requerido si no es español.",
-    "5. REQUISITOS ÚTILES: Resume herramientas/stack, experiencia requerida y sueldo (si aparece), sin inventar datos."
+    "5. REQUISITOS ÚTILES Y CALIDAD: Resume herramientas/stack, experiencia requerida y sueldo (si aparece), sin inventar datos. Si una oferta (especialmente de correo) solo trae título o texto genérico sin tareas ni requisitos verificables, DESCÁRTALA."
   ].join("\n");
 }
 
@@ -140,13 +169,15 @@ function getGeminiResponseSchema() {
  * Realiza la llamada HTTP a la API de Google Gemini con responseSchema opcional.
  */
 function callGeminiApi(systemPrompt, jobsChunk, apiKey, responseSchema) {
-  const models = typeof getGeminiModelChain === 'function' ? getGeminiModelChain() : ['gemini-4-hydrogen'];
+  const models = getActiveGeminiModels();
   for (let i = 0; i < models.length; i++) {
     const req = buildGeminiFetchReq(systemPrompt, jobsChunk, apiKey, responseSchema, models[i]);
     try {
       const res = UrlFetchApp.fetch(req.url, req);
-      if (res && res.getResponseCode() === 200) return res.getContentText();
-      Logger.log(`Fallback callGeminiApi (${models[i]} -> HTTP ${res ? res.getResponseCode() : 'sin respuesta'})`);
+      const code = res ? res.getResponseCode() : 'sin respuesta';
+      if (code === 200) return res.getContentText();
+      if (code === 429 || code === 404) UNAVAILABLE_GEMINI_MODELS.add(models[i]);
+      Logger.log(`Fallback callGeminiApi (${models[i]} -> HTTP ${code})`);
     } catch (e) {
       Logger.log(`Error con ${models[i]}: ${e.message}`);
     }

@@ -8,9 +8,11 @@
 function prioritizeCandidates(rawJobs) {
   const rank = j => {
     let score = 0;
+    const descLen = String(j.description || '').length;
     if (j.idioma === 'Español') score += 4;
     if (j.worldwideConfirmed) score += 3;
-    if (j.source === 'Correo / Gmail' || isRemoteBoardUrl(j.link)) score += 1;
+    if (isRemoteBoardUrl(j.link) || (j.source === 'Correo / Gmail' && descLen >= 200)) score += 1;
+    if (j.source === 'Correo / Gmail' && descLen < 150) score -= 2;
     if (String(j.link || '').toLowerCase().includes('himalayas.app') && !j.worldwideConfirmed) score -= 2;
     return score;
   };
@@ -24,7 +26,9 @@ function prioritizeCandidates(rawJobs) {
  */
 function importarVacantesDiarias() {
   const t0 = Date.now();
+  const deadline = t0 + (typeof MAX_EXECUTION_MS !== 'undefined' ? MAX_EXECUTION_MS : 270000);
   const sec = t => ((Date.now() - t) / 1000).toFixed(1);
+  if (typeof resetGeminiModelState === 'function') resetGeminiModelState();
   Logger.log("Iniciando ciclo de importación diaria de vacantes...");
   const dateMap = new Map();
   const existingLinks = getRegisteredLinks();
@@ -34,7 +38,7 @@ function importarVacantesDiarias() {
   Logger.log(`[1/4] Feeds (${sec(tFeeds)}s): ${rawFeedJobs.length} vacantes.`);
 
   const tGmail = Date.now();
-  const rawGmailJobs = fetchGmailJobs(existingLinks, dateMap);
+  const rawGmailJobs = fetchGmailJobs(existingLinks, dateMap, deadline);
   Logger.log(`[2/4] Gmail (${sec(tGmail)}s): ${rawGmailJobs.length} vacantes.`);
 
   const candidateJobs = prioritizeCandidates([...rawFeedJobs, ...rawGmailJobs]);
@@ -42,12 +46,11 @@ function importarVacantesDiarias() {
   if (candidateJobs.length === 0) return;
 
   const tEnrich = Date.now();
-  const enrichedJobs = enrichCandidateJobs(candidateJobs);
+  const enrichedJobs = enrichCandidateJobs(candidateJobs, deadline);
   Logger.log(`[3/4] Enriquecimiento (${sec(tEnrich)}s): ${enrichedJobs.length} listas.`);
 
   const tAi = Date.now();
-  const curatedJobs = curateJobsWithGemini(enrichedJobs);
-  const savedCount = saveCuratedJobs(curatedJobs, dateMap);
+  const savedCount = saveCuratedJobs(curateJobsWithGemini(enrichedJobs), dateMap);
   Logger.log(`[4/4] Gemini + Sheets (${sec(tAi)}s) | Total: ${sec(t0)}s | Guardadas: ${savedCount}.`);
 }
 

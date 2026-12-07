@@ -435,6 +435,21 @@ function isHtmlDocument(xml) {
 }
 
 /**
+ * Recorta feeds RSS/Atom gigantes (>180 KB) conservando solo los nodos más recientes para evitar límites JAXP.
+ * @param {string} xml - XML previamente saneado.
+ * @return {string} XML acotado y bien cerrado.
+ */
+function truncateLargeXmlFeed(xml) {
+  if (!xml || xml.length <= 180000) return xml;
+  const slice = xml.substring(0, 180000);
+  const itemEnd = slice.lastIndexOf("</item>");
+  if (itemEnd > 0) return `${slice.substring(0, itemEnd + 7)}</channel></rss>`;
+  const entryEnd = slice.lastIndexOf("</entry>");
+  if (entryEnd > 0) return `${slice.substring(0, entryEnd + 8)}</feed>`;
+  return xml;
+}
+
+/**
  * Sanea XML de feeds RSS/Atom eliminando scripts, estilos, comentarios y entidades HTML.
  * @param {string} rawXml - Cadena XML sin procesar recibida del servidor.
  * @return {string|null} XML limpio o null si es inválido o documento HTML falso.
@@ -444,7 +459,7 @@ function sanitizeXml(rawXml) {
   let xml = String(rawXml).trim().replace(/^\uFEFF/, "");
   if (!xml.startsWith("<") || isHtmlDocument(xml)) return null;
 
-  return xml
+  const cleaned = xml
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<script[^>]*>/gi, "")
@@ -454,6 +469,7 @@ function sanitizeXml(rawXml) {
     .replace(/&nbsp;/g, " ")
     .replace(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)[a-zA-Z0-9]+;/g, " ")
     .replace(/<!DOCTYPE[^>]*>/gi, "");
+  return truncateLargeXmlFeed(cleaned);
 }
 
 /**

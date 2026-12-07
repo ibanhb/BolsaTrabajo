@@ -6,6 +6,32 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [2.8.4] - 2026-12-07
+### ⚡ Ejecución Paralela en Gmail IA, Circuit Breaker de Modelos y Truncado RSS
+#### Planeación y Causa Raíz
+Se identificó que `fetchGmailJobs` ejecutaba llamadas síncronas secuenciales a Gemini (`UrlFetchApp.fetch`) hilo por hilo y reintentaba repetidamente modelos agotados (`HTTP 429`), provocando que la corrida superara el límite de 6 minutos (`360s`) de Google Apps Script antes de finalizar `[2/4] Gmail`. Además, feeds RSS extensos como `weworkremotely.com` superaban el límite `JAXP00010003` (`100,000`) de `XmlService.parse`.
+
+#### Cambios Implementados
+* **Added:** `UNAVAILABLE_GEMINI_MODELS`, `resetGeminiModelState()`, `getActiveGeminiModels()` y `fetchGeminiRawBatches` en [src/GeminiService.gs](src/GeminiService.gs) para descartar en esa corrida cualquier modelo que responda `429`/`404` y reutilizar lotes paralelos (`fetchAll`).
+* **Changed:** Refactorizado [src/GmailService.gs](src/GmailService.gs) (`collectGmailEntries`, `runGmailAiBatch`, `fetchGmailJobs`) para analizar los correos recientes en un único lote paralelo en lugar de secuencial, optimizando también las expresiones regulares de limpieza HTML y reduciendo `MAX_GMAIL_AI_THREADS = 5`.
+* **Added:** Presupuesto máximo de ejecución (`MAX_EXECUTION_MS = 270000`) en [src/Config.gs](src/Config.gs), [src/Main.gs](src/Main.gs) y [src/EnrichmentService.gs](src/EnrichmentService.gs) para resguardar tiempo suficiente hacia Gemini y Google Sheets.
+* **Added:** `truncateLargeXmlFeed` en [src/TextSanitizer.gs](src/TextSanitizer.gs) para recortar feeds RSS/Atom >180 KB conservando los nodos más recientes sin exceder el límite JAXP.
+
+---
+
+## [2.8.3] - 2026-12-07
+### 📬 Extracción Estructural por Bloques `[L#]` y Filtro de Calidad para Gmail
+#### Planeación y Causa Raíz
+Las vacantes originadas desde Gmail resultaban sistemáticamente más débiles que las de feeds RSS/JSON debido al doble truncamiento del correo (`7000` -> `3500` chars) saturado por URLs de seguimiento largas, un límite de solo `3` hilos procesados con IA (`aiCalls < 3`), snippets HTML cortados por atributos inline, ausencia de control mínimo tras `Deep Fetch` (o muros anti-bot/login) y un sesgo positivo artificial en `prioritizeCandidates`.
+
+#### Cambios Implementados
+* **Added:** `normalizeTrackingUrl`, `extractEmailLinksMap`, `prepareEmailForAi`, `resolveEmailJobLink` y `parseGmailMessage` en [src/GmailService.gs](src/GmailService.gs) para mapear enlaces limpios en tokens cortos `[L1]`, `[L2]`..., filtrar ruido UI (`Postularse`, `Ver empleo`), respetar saltos de bloque hasta `12,000` chars e inspeccionar los últimos mensajes recientes por hilo.
+* **Changed:** Elevados `MAX_GMAIL_AI_THREADS = 8` y `MAX_DEEP_FETCH = 16` en [src/Config.gs](src/Config.gs); `extractEmailSnippet` elimina atributos HTML ruidosos antes de recortar la tarjeta y `buildHtmlJobMatch` descarta extractos vacíos (`< 30` chars) sin generar plantillas sintéticas.
+* **Added:** `isBlockedOrLoginPage` y compuerta de contenido mínimo (`hasRealContent`) para vacantes de `Correo / Gmail` en [src/EnrichmentService.gs](src/EnrichmentService.gs), evitando que muros Cloudflare/login reemplacen descripciones o avancen vacantes sin requisitos reales.
+* **Changed:** `prioritizeCandidates` en [src/Main.gs](src/Main.gs) penaliza teasers débiles de correo (`< 150` chars) y reserva el bono de prioridad a vacantes con descripción sustancial; ajustada la regla 5 de calidad en [src/GeminiService.gs](src/GeminiService.gs).
+
+---
+
 ## [2.8.2] - 2026-12-05
 ### 🧹 Cero Auto-Validación por `"Global / Remoto"` y Etiquetado Limpio en Correos
 #### Planeación y Causa Raíz

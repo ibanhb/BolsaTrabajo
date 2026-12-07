@@ -98,6 +98,22 @@ function extractCleanPageText(html, maxLen) {
 }
 
 /**
+ * Detecta si el texto extraído de una página corresponde a un muro anti-bot o de inicio de sesión.
+ * @param {string} text - Extracto de texto limpio de la página destino.
+ * @return {boolean} True si la respuesta es un bloqueo o formulario de acceso.
+ */
+function isBlockedOrLoginPage(text) {
+  const norm = normalizeText(text || '');
+  if (!norm) return false;
+  const walls = [
+    'verify you are human', 'just a moment', 'enable javascript and cookies',
+    'checking your browser', 'sign in to linkedin', 'inicia sesion para ver',
+    'join or sign in', 'access denied', 'captcha'
+  ];
+  return walls.some(w => norm.includes(w));
+}
+
+/**
  * Enriquece y valida una vacante candidata con el HTML descargado de su URL destino.
  * @param {Object} job - Objeto de vacante candidata.
  * @param {string} html - HTML de la página destino (o vacío si falló descarga).
@@ -106,23 +122,26 @@ function extractCleanPageText(html, maxLen) {
 function applyEnrichmentToJob(job, html) {
   const ld = extractJobPostingJsonLd(html);
   const fullHtmlText = html ? extractCleanPageText(html, 15000) : '';
-  const pageText = ld ? ld.description : fullHtmlText.substring(0, 2200);
+  const candidatePageText = ld ? ld.description : fullHtmlText.substring(0, 2200);
+  const pageText = isBlockedOrLoginPage(candidatePageText) ? '' : candidatePageText;
   const fullDesc = pageText && pageText.length > (job.description || '').length ? pageText : (job.description || '');
   const title = (ld && ld.title) ? ld.title : job.title;
   const company = (ld && ld.company) ? ld.company : (job.company || '');
 
   const finalLoc = (ld && ld.location) ? ld.location : job.location;
-  const rawScan = `${fullDesc} ${fullHtmlText}`;
+  const rawScan = `${fullDesc} ${isBlockedOrLoginPage(fullHtmlText) ? '' : fullHtmlText}`;
   if (isExcludedRole(title, rawScan, finalLoc, job.link)) return null;
   const remoteConfirmed = (ld && ld.isTelecommute) || hasRemoteIndications(title, fullDesc, job.location);
   if (ld && ld.hasPhysicalLocation && !remoteConfirmed) return null;
   if (!isTrustedRemoteSource(job.source, job.link) && !remoteConfirmed) return null;
+  const hasRealContent = Boolean(ld && ld.description && ld.description.length >= 25) || fullDesc.trim().length >= 100;
+  if (job.source === 'Correo / Gmail' && !isTrustedRemoteSource(job.source, job.link) && !hasRealContent) return null;
 
   return {
     ...job,
     title,
     company,
-    modalidad: 'Remoto',
+    modalidad: remoteConfirmed ? 'Remoto' : '',
     location: job.location || 'Global',
     description: fullDesc.substring(0, 1800)
   };
@@ -146,12 +165,13 @@ function needsDeepFetch(job) {
  * @param {Array<Object>} candidateJobs - Vacantes que pasaron el prefiltro de palabras clave.
  * @return {Array<Object>} Lista depurada y enriquecida lista para análisis profundo.
  */
-function enrichCandidateJobs(candidateJobs) {
+function enrichCandidateJobs(candidateJobs, deadline) {
   if (!candidateJobs || candidateJobs.length === 0) return [];
   const cap = typeof MAX_ENRICH_CANDIDATES !== 'undefined' ? MAX_ENRICH_CANDIDATES : 60;
-  const fetchCap = typeof MAX_DEEP_FETCH !== 'undefined' ? MAX_DEEP_FETCH : 12;
+  const baseFetchCap = typeof MAX_DEEP_FETCH !== 'undefined' ? MAX_DEEP_FETCH : 12;
+  const fetchCap = deadline && Date.now() > deadline - 75000 ? 0 : baseFetchCap;
   const subset = candidateJobs.slice(0, cap);
-  const toFetch = subset.filter(needsDeepFetch).slice(0, fetchCap);
+  const toFetch = fetchCap > 0 ? subset.filter(needsDeepFetch).slice(0, fetchCap) : [];
   const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' };
   const reqs = toFetch.map(j => ({ url: j.link, muteHttpExceptions: true, followRedirects: true, headers }));
   const responses = reqs.length > 0 ? executeConcurrentRequests(reqs, false) : [];
