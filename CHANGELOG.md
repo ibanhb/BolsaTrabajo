@@ -6,6 +6,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [2.9.2] - 2026-12-08
+### 🛡️ Estabilización de Gemini (`gemini-3.1-flash-lite` Único por Defecto)
+#### Planeación y Causa Raíz
+Los modelos `gemini-4-hydrogen` y `gemini-3.8-flash` en `GEMINI_MODELS_DEFAULT` provocaban múltiples errores HTTP en tiempo de ejecución y reintentos fallidos que demoraban el ciclo de curaduría. Se retiran ambos de la configuración para ejecutar directamente con `gemini-3.1-flash-lite`.
+
+#### Cambios Implementados
+* **Removed:** Eliminados `gemini-4-hydrogen` y `gemini-3.8-flash` de `GEMINI_MODELS_DEFAULT` y `getGeminiModelChain()` en [src/Config.gs](src/Config.gs) y del fallback en [src/GeminiService.gs](src/GeminiService.gs), conservando `gemini-3.1-flash-lite` como modelo activo por defecto.
+* **Changed:** Actualizada la referencia en [README.md](README.md) y subida la versión a `2.9.2` en [src/Config.gs](src/Config.gs).
+
+---
+
 ## [2.9.1] - 2026-12-08
 ### 🧹 Eliminación Completa de Integración con Gmail / Correo
 #### Planeación y Causa Raíz

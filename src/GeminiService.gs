@@ -15,7 +15,7 @@ function resetGeminiModelState() {
  * Retorna los modelos Gemini activos omitiendo los que ya devolvieron 429 o 404 en esta corrida.
  */
 function getActiveGeminiModels() {
-  const chain = typeof getGeminiModelChain === 'function' ? getGeminiModelChain() : ['gemini-4-hydrogen'];
+  const chain = typeof getGeminiModelChain === 'function' ? getGeminiModelChain() : ['gemini-3.1-flash-lite'];
   const active = chain.filter(m => !UNAVAILABLE_GEMINI_MODELS.has(m));
   return active.length > 0 ? active : chain;
 }
