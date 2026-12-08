@@ -131,9 +131,9 @@ function getPromptNiches() {
 function getPromptRules() {
   return [
     "2. ACCESO 100% REMOTO GLOBAL (SIN RESTRICCIÓN DE PAÍS): Admite ÚNICAMENTE vacantes 100% remotas accesibles desde CUALQUIER PARTE DEL MUNDO (Worldwide, Global, Anywhere, o cuando worldwideConfirmed sea true sin restricción en el texto).",
-    "3. CERO REGIONALIZACIONES POR PAÍS: Si la oferta proviene de un correo o portal general sin confirmación explícita de trabajo mundial ('Worldwide', 'Anywhere', 'Todo el mundo', 'Global') o está limitada a un país/ciudad/región (US-only, UK, Brasil, Filipinas, México, LATAM exclusivo, Europa/EMEA), DESCÁRTALA. Para las aprobadas usa modalidad: 'Remoto', ubicacion: 'Global' e incluye en requisitos el indicio remoto real.",
+    "3. CERO REGIONALIZACIONES POR PAÍS: Si la oferta proviene de una API o portal general sin confirmación explícita de trabajo mundial ('Worldwide', 'Anywhere', 'Todo el mundo', 'Global') o está limitada a un país/ciudad/región (US-only, UK, Brasil, Filipinas, México, LATAM exclusivo, Europa/EMEA), DESCÁRTALA. Para las aprobadas usa modalidad: 'Remoto', ubicacion: 'Global' e incluye en requisitos el indicio remoto real.",
     "4. IDIOMA FLEXIBLE (PREFERENCIA ESPAÑOL): Se prefiere Español, pero se admiten Inglés u otros idiomas si cumplen acceso remoto mundial. Sintetiza los requisitos en español indicando el idioma requerido si no es español.",
-    "5. REQUISITOS ÚTILES Y CALIDAD: Resume herramientas/stack, experiencia requerida y sueldo (si aparece), sin inventar datos. Si una oferta (especialmente de correo) solo trae título o texto genérico sin tareas ni requisitos verificables, DESCÁRTALA."
+    "5. REQUISITOS ÚTILES Y CALIDAD: Resume herramientas/stack, experiencia requerida y sueldo (si aparece), sin inventar datos. Si una oferta solo trae título o texto genérico sin tareas ni requisitos verificables, DESCÁRTALA."
   ].join("\n");
 }
 

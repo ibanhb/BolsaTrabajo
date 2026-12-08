@@ -2,14 +2,13 @@
 // MÓDULO: CONFIGURACIÓN GENERAL DEL SISTEMA (Config.gs)
 // ========================================================
 
-const VERSION_SISTEMA = "2.8.4";
-const DIAS_MAXIMOS_FEEDS = 7; // Ingesta de feeds y Gmail: analiza solo vacantes de los últimos 7 días
+const VERSION_SISTEMA = "2.9.1";
+const DIAS_MAXIMOS_FEEDS = 7; // Ingesta de feeds y APIs: analiza solo vacantes de los últimos 7 días
 const DIAS_MAXIMOS_PORTAL = 15; // Portal Web: muestra ofertas de hasta 15 días y luego se ocultan
 const HORAS_EXPIRACION_REPORTE = 24; // Horas antes de ocultar del portal una vacante marcada con pulgar abajo
 const DIAS_MAXIMOS = DIAS_MAXIMOS_PORTAL; // Compatibilidad retroactiva
 const MAX_ENRICH_CANDIDATES = 75; // Máximo de vacantes candidatas priorizadas para curaduría
 const MAX_DEEP_FETCH = 12; // Tope de URLs a inspeccionar vía Deep Fetch HTML
-const MAX_GMAIL_AI_THREADS = 5; // Tope de correos recientes analizados en paralelo con IA
 const MAX_EXECUTION_MS = 270000; // Presupuesto máximo por ejecución (4.5 min < 6 min límite GAS)
 const GEMINI_BATCH_SIZE = 25; // Lote por petición paralela (reduce consumo RPM en Gemini)
 const GEMINI_MODELS_DEFAULT = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.1-flash-lite"];
@@ -18,14 +17,6 @@ const FILTRAR_SOLO_ESPANOL = false; // Permite vacantes en español y en inglés
 // Feeds RSS / Atom para vacantes remotas
 const RSS_FEEDS = [
   "https://jobicy.com/jobs/feed",
-  "https://weworkremotely.com/remote-jobs.rss",
-  "https://weworkremotely.com/categories/remote-programming-jobs.rss",
-  "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss",
-  "https://weworkremotely.com/categories/remote-design-jobs.rss",
-  "https://weworkremotely.com/categories/remote-product-jobs.rss",
-  "https://weworkremotely.com/categories/remote-management-and-finance-jobs.rss",
-  "https://weworkremotely.com/categories/remote-customer-support-jobs.rss",
-  "https://weworkremotely.com/categories/remote-sales-and-marketing-jobs.rss",
   "https://findjobit.com/rss-feed",
   "https://jobs.wordpress.net/feed/",
   "https://www.freelancer.com/rss.xml",
@@ -46,10 +37,19 @@ const JSON_FEEDS = [
   { name: "Arbeitnow", url: "https://www.arbeitnow.com/api/job-board-api" }
 ];
 
-// Integración con Gmail
-const ACTIVAR_GMAIL = true;
-const GMAIL_LABEL_NAME = "ofertas de empleo";
-const GMAIL_SEARCH_QUERY = `(label:"${GMAIL_LABEL_NAME}" OR label:ofertas-de-empleo) newer_than:${DIAS_MAXIMOS_FEEDS}d`;
+// APIs externas (JSearch vía RapidAPI y Jooble API) con control estricto de cuota y cooldown
+const JSEARCH_MIN_INTERVAL_HOURS = 12; // Máx. 2 ciclos/día (~120 req/mes <= tope gratuito ~150-200)
+const JSEARCH_MONTHLY_LIMIT = 140; // Tope mensual de seguridad en Script Properties
+const JSEARCH_QUERIES = [
+  "remote work from anywhere software support sales assistant",
+  "trabajo remoto cualquier parte del mundo soporte marketing"
+];
+const JOOBLE_MIN_INTERVAL_HOURS = 6; // Máx. 4 ciclos/día
+const JOOBLE_DAILY_LIMIT = 24; // Tope diario seguro (cuota gratuita Jooble: 100 req/día)
+const JOOBLE_QUERIES = [
+  { keywords: "remote worldwide anywhere", location: "Remote", page: 1 },
+  { keywords: "remoto desde casa mundial", location: "Remoto", page: 1 }
+];
 
 // Palabras clave de los 18 nichos permitidos (sincronizado con GeminiService.gs)
 const PALABRAS_CLAVE = [
@@ -82,6 +82,19 @@ const ROLES_EXCLUIDOS = [
   "auxiliar de cafe", "barista", "mesero", "cocinero", "repartidor", "chofer",
   "almacenista", "bodeguero", "intendencia", "limpieza", "guardia de seguridad"
 ];
+
+/**
+ * Lee de forma segura una propiedad opcional en Script Properties (keys, hosts o contadores).
+ * @param {string} propName - Nombre exacto de la propiedad del script.
+ * @return {string} Valor recortado o cadena vacía si no existe.
+ */
+function getScriptSecretProperty(propName) {
+  try {
+    return String(PropertiesService.getScriptProperties().getProperty(propName) || "").trim();
+  } catch (e) {
+    return "";
+  }
+}
 
 /**
  * Obtiene la API Key de Gemini desde Script Properties con validación defensiva.

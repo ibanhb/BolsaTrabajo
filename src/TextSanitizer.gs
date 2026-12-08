@@ -206,7 +206,7 @@ function isRemoteBoardUrl(link) {
   if (!link) return false;
   const l = link.toLowerCase();
   const remoteBoards = [
-    "jobicy.com", "remoteok.com", "weworkremotely.com", "nodesk.co",
+    "jobicy.com", "remoteok.com", "nodesk.co",
     "himalayas.app", "remotive.com", "freelancer.com", "lemon.io"
   ];
   return remoteBoards.some(d => l.includes(d));
@@ -296,6 +296,7 @@ function isExcludedRole(title, text, location, link) {
   const combined = `${text || ""} ${location || ""}`;
   if (isPresentialJob(title, combined)) return true;
   if (isRestrictedRegion(title, text || "", location || "")) return true;
+  if (/weworkremotely\.com/i.test(link || "")) return true;
   if (/himalayas\.app/i.test(link || "") && !/\b(?:worldwide|anywhere|work from anywhere|todo el mundo|cualquier parte del mundo)\b/i.test(`${title} ${text || ""}`)) return true;
   const normTitle = normalizeText(title);
   return ROLES_EXCLUIDOS.some(role => normTitle.includes(role));
@@ -310,7 +311,7 @@ function isEnglishDomain(link) {
   if (!link) return false;
   const l = link.toLowerCase();
   const enDomains = [
-    "jobicy.com", "remoteok.com", "weworkremotely.com", "nodesk.co",
+    "jobicy.com", "remoteok.com", "nodesk.co",
     "himalayas.app", "remotive.com", "arbeitnow.com", "jobs.wordpress.net",
     "freelancer.com", "lemon.io"
   ];

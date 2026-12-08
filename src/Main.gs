@@ -8,11 +8,10 @@
 function prioritizeCandidates(rawJobs) {
   const rank = j => {
     let score = 0;
-    const descLen = String(j.description || '').length;
     if (j.idioma === 'Español') score += 4;
     if (j.worldwideConfirmed) score += 3;
-    if (isRemoteBoardUrl(j.link) || (j.source === 'Correo / Gmail' && descLen >= 200)) score += 1;
-    if (j.source === 'Correo / Gmail' && descLen < 150) score -= 2;
+    if (isRemoteBoardUrl(j.link)) score += 1;
+    if (!isRemoteBoardUrl(j.link) && String(j.description || '').length < 120) score -= 1;
     if (String(j.link || '').toLowerCase().includes('himalayas.app') && !j.worldwideConfirmed) score -= 2;
     return score;
   };
@@ -22,7 +21,7 @@ function prioritizeCandidates(rawJobs) {
 }
 
 /**
- * Función principal que orquesta la ingesta diaria de ofertas desde Feeds y Gmail.
+ * Función principal que orquesta la ingesta diaria de ofertas desde Feeds y APIs externas.
  */
 function importarVacantesDiarias() {
   const t0 = Date.now();
@@ -37,11 +36,11 @@ function importarVacantesDiarias() {
   const rawFeedJobs = fetchRawJobsFromFeeds(existingLinks, dateMap);
   Logger.log(`[1/4] Feeds (${sec(tFeeds)}s): ${rawFeedJobs.length} vacantes.`);
 
-  const tGmail = Date.now();
-  const rawGmailJobs = fetchGmailJobs(existingLinks, dateMap, deadline);
-  Logger.log(`[2/4] Gmail (${sec(tGmail)}s): ${rawGmailJobs.length} vacantes.`);
+  const tExt = Date.now();
+  const rawApiJobs = typeof fetchExternalApiJobs === 'function' ? fetchExternalApiJobs(existingLinks, dateMap, deadline) : [];
+  Logger.log(`[2/4] APIs Externas (${sec(tExt)}s): ${rawApiJobs.length} vacantes.`);
 
-  const candidateJobs = prioritizeCandidates([...rawFeedJobs, ...rawGmailJobs]);
+  const candidateJobs = prioritizeCandidates([...rawFeedJobs, ...rawApiJobs]);
   Logger.log(`Candidatas filtradas: ${candidateJobs.length}`);
   if (candidateJobs.length === 0) return;
 

@@ -114,6 +114,26 @@ function isBlockedOrLoginPage(text) {
 }
 
 /**
+ * Identifica portales principales cuyo acceso web requiere login o protección anti-bot activa.
+ * @param {string} url - URL de la vacante.
+ * @return {boolean} True si pertenece a Indeed, Glassdoor, Computrabajo, OCC o LinkedIn.
+ */
+function isGatedJobPortal(url) {
+  return /indeed\.|glassdoor\.|computrabajo\.|occ\.com\.mx|linkedin\.com/i.test(String(url || ''));
+}
+
+/**
+ * Valida contenido mínimo útil evitando pasar extractos genéricos o vacíos de portales sin JSON-LD.
+ */
+function hasValidJobContent(job, ld, fullDesc) {
+  if (isTrustedRemoteSource(job.source, job.link)) return true;
+  if (ld && ld.description && ld.description.length >= 25) return true;
+  const clean = normalizeText(stripSyntheticRemoteText(fullDesc)).trim();
+  if (clean.length < (isGatedJobPortal(job.link) ? 50 : 30)) return false;
+  return !/^(?:oferta via correo|oportunidad para)/i.test(clean);
+}
+
+/**
  * Enriquece y valida una vacante candidata con el HTML descargado de su URL destino.
  * @param {Object} job - Objeto de vacante candidata.
  * @param {string} html - HTML de la página destino (o vacío si falló descarga).
@@ -134,8 +154,7 @@ function applyEnrichmentToJob(job, html) {
   const remoteConfirmed = (ld && ld.isTelecommute) || hasRemoteIndications(title, fullDesc, job.location);
   if (ld && ld.hasPhysicalLocation && !remoteConfirmed) return null;
   if (!isTrustedRemoteSource(job.source, job.link) && !remoteConfirmed) return null;
-  const hasRealContent = Boolean(ld && ld.description && ld.description.length >= 25) || fullDesc.trim().length >= 100;
-  if (job.source === 'Correo / Gmail' && !isTrustedRemoteSource(job.source, job.link) && !hasRealContent) return null;
+  if (!hasValidJobContent(job, ld, fullDesc)) return null;
 
   return {
     ...job,
@@ -155,9 +174,8 @@ function applyEnrichmentToJob(job, html) {
 function needsDeepFetch(job) {
   if (!job || !job.link || !/^https?:\/\//i.test(job.link)) return false;
   const u = job.link.toLowerCase();
-  const skipDomains = ['linkedin.com', 'indeed.', 'glassdoor.', 'computrabajo.', 'occ.com.mx', 'remoteok.com', 'weworkremotely.com', 'jobicy.com'];
-  if (skipDomains.some(d => u.includes(d))) return false;
-  return job.source === 'Correo / Gmail' || u.includes('himalayas.app') || !job.worldwideConfirmed || (job.description || '').length < 250;
+  if (isGatedJobPortal(u) || u.includes('remoteok.com') || u.includes('jobicy.com')) return false;
+  return u.includes('himalayas.app') || !job.worldwideConfirmed || (job.description || '').length < 250;
 }
 
 /**

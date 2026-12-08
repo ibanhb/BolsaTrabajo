@@ -20,7 +20,7 @@ El proyecto nació inicialmente como una **bolsa de trabajo privada** para gesti
 ```mermaid
 flowchart TD
     subgraph Fuentes["🌐 1. Fuentes Externas de Empleo"]
-        RSS["Feeds RSS 2.0<br/>(Jobicy, WWR, Findjobit, Freelancer)"]
+        RSS["Feeds RSS 2.0<br/>(Jobicy, Findjobit, Freelancer, WordPress)"]
         ATOM["Feeds Atom XML<br/>(NoDesk index.xml)"]
         JSON["APIs REST JSON<br/>(Remotive, RemoteOK, GetOnBoard, Arbeitnow)"]
     end
@@ -140,7 +140,7 @@ flowchart TD
   * `Config.gs`: Constantes, parámetros globales, nichos y lectura segura desde `PropertiesService` (`getGeminiApiKey`, `getTargetSheet`).
   * `TextSanitizer.gs`: Normalización, saneamiento de XML y clasificación de fechas, idiomas, categorías y restricciones geográficas.
   * `FeedsService.gs`: Descargas concurrentes con `UrlFetchApp.fetchAll` y parsers RSS/Atom/JSON (incluyendo metadatos con namespace).
-  * `GmailService.gs`: Limpieza estructural y extracción inteligente de alertas de empleo desde Gmail.
+  * `JobApisService.gs`: Conectores para **JSearch (RapidAPI)** y **Jooble API** con control persistente de cooldown y cuota diaria/mensual.
   * `EnrichmentService.gs`: Deep Fetch paralelo, parser `schema.org/JobPosting` (`JSON-LD`) y validación remota previa a IA.
   * `GeminiService.gs`: Curaduría en lotes paralelos (`responseSchema` estricto) y síntesis en español con alcance remoto global.
   * `DatabaseService.gs`: Persistencia de 11 columnas (`Vistas` y `Fecha Reporte`), auto-curación y lock atómico.
@@ -174,10 +174,12 @@ Si deseas clonar esta solución para ofrecerla como un servicio llave en mano a 
 
 ### Paso 2: Configurar Google Apps Script
 1. Dentro de la hoja, ve a **Extensiones > Apps Script**.
-2. Crea los 10 archivos de la carpeta `src/` en el panel de Apps Script y ajusta `PALABRAS_CLAVE` (y opcionalmente `GMAIL_LABEL_NAME`) en `Config.gs` según los nichos de tu proyecto.
+2. Crea los 10 archivos de la carpeta `src/` en el panel de Apps Script y ajusta `PALABRAS_CLAVE` en `Config.gs` según los nichos de tu proyecto.
 3. En **Configuración del proyecto (⚙️) > Propiedades de la secuencia de comandos**, agrega las propiedades privadas de tu entorno:
    * `GEMINI_API_KEY`: Tu clave de Gemini AI Studio.
    * `GEMINI_MODEL`: Modelo principal opcional (por defecto `gemini-4-hydrogen` con fallback automático a `gemini-3.8-flash` y `gemini-3.1-flash-lite`).
+   * `JSEARCH_RAPIDAPI_KEY`: Clave opcional de RapidAPI para **JSearch** (con cooldown de `12h` y tope de `140` req/mes por defecto para no agotar el plan gratuito).
+   * `JOOBLE_API_KEY`: Clave opcional de **Jooble API** (`24` req/día máximo por defecto frente a su límite gratuito de 100/día; opcionalmente puedes fijar `JOOBLE_HOST`, ej. `mx.jooble.org`).
    * `SPREADSHEET_ID`: El ID de tu hoja de cálculo (opcional si el script vive vinculado dentro de la misma hoja).
    * `SHEET_NAME`: El nombre exacto de la pestaña destino (opcional; si se omite usa la primera pestaña).
 

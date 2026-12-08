@@ -6,6 +6,56 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [2.9.1] - 2026-12-08
+### 🧹 Eliminación Completa de Integración con Gmail / Correo
+#### Planeación y Causa Raíz
+Tras migrar hacia fuentes estructuradas (**JSearch** y **Jooble API** junto con RSS/JSON), se decidió retirar por completo la integración con correo electrónico para simplificar la arquitectura y reducir el consumo innecesario de cuota y tiempo de ejecución.
+
+#### Cambios Implementados
+* **Removed:** Eliminado el módulo `src/GmailService.gs`.
+* **Removed:** Removidas las constantes y configuraciones de Gmail (`ACTIVAR_GMAIL`, `GMAIL_LABEL_NAME`, `GMAIL_SEARCH_QUERY`, `MAX_GMAIL_AI_THREADS`) en [src/Config.gs](src/Config.gs) y subida la versión a `2.9.1`.
+* **Changed:** Limpiados [src/Main.gs](src/Main.gs), [src/EnrichmentService.gs](src/EnrichmentService.gs), [src/GeminiService.gs](src/GeminiService.gs) y [README.md](README.md) para operar únicamente con los 10 módulos activos (Feeds RSS/JSON + JSearch + Jooble).
+
+---
+
+## [2.9.0] - 2026-12-07
+### 🔌 Desactivación de Gmail por Defecto e Integración JSearch + Jooble con Control de Cuota
+#### Planeación y Causa Raíz
+Las alertas de correo en Gmail traían tarjetas incompletas y apuntaban mayoritariamente a dominios con bloqueo anti-bot, aportando muy pocas vacantes válidas frente al costo de procesamiento. Para reemplazar esa cobertura con datos estructurados de Indeed/LinkedIn/Glassdoor y bolsas globales sin agotar planes gratuitos en ejecuciones cada 6 horas, se integran las APIs **JSearch (RapidAPI)** y **Jooble** con límites persistentes en `PropertiesService`.
+
+#### Cambios Implementados
+* **Changed:** `ACTIVAR_GMAIL = false` por defecto en [src/Config.gs](src/Config.gs) y actualizada la versión a `2.9.0`.
+* **Added:** Nuevo módulo [src/JobApisService.gs](src/JobApisService.gs) (`fetchJSearchJobs`, `fetchJoobleJobs`, `fetchExternalApiJobs`, `canConsumeApiQuota`, `commitApiQuotaUsage`) conectado a `importarVacantesDiarias()` en [src/Main.gs](src/Main.gs).
+* **Added:** Reglas de cuota y cooldown en [src/Config.gs](src/Config.gs): JSearch restringido a ciclos cada **`12h`** (2 consultas/ciclo ≈ 120 req/mes con tope de seguridad `JSEARCH_MONTHLY_LIMIT = 140`) y Jooble cada **`6h`** (`JOOBLE_DAILY_LIMIT = 24`), leyendo `JSEARCH_RAPIDAPI_KEY`, `JOOBLE_API_KEY` y opcionalmente `JOOBLE_HOST` desde `PropertiesService`.
+* **Changed:** Actualizada la guía de propiedades y estructura en [README.md](README.md).
+
+---
+
+## [2.8.6] - 2026-12-07
+### 📩 Extracción Completa de Tarjetas Indeed / Glassdoor / Computrabajo desde Gmail
+#### Planeación y Causa Raíz
+Las alertas de correo de Indeed, Glassdoor y Computrabajo suelen incluir enlaces secundarios internos (perfil de empresa `/cmp/`, `/empresas/`, reseñas o botones `"Postularme"`) dentro de la misma tarjeta HTML antes de mostrar salario y modalidad, lo que provocaba que `extractEmailSnippet` cortara la lectura de inmediato y que `applyEnrichmentToJob` descartara tarjetas legítimas de portales bloqueados por exigir `>= 100` caracteres.
+
+#### Cambios Implementados
+* **Added:** `findSnippetStopIndex` en [src/GmailService.gs](src/GmailService.gs) para continuar leyendo detalles dentro de la tarjeta cuando hay enlaces de empresa o UI y detenerse únicamente al cierre del bloque o antes de otra vacante distinta.
+* **Changed:** `extractEmailLinksMap` en [src/GmailService.gs](src/GmailService.gs) conserva como texto plano los enlaces de perfil de empresa/reseñas (`/cmp/`, `/company/`, `/empresa/`, `/reviews/`) sin gastar tokens `[L#]`.
+* **Added:** `isGatedEmailPortal` y `hasValidGmailContent` en [src/EnrichmentService.gs](src/EnrichmentService.gs) para admitir extractos reales desde `>= 50` caracteres en portales que bloquean descargas directas (Indeed, Glassdoor, Computrabajo, OCC, LinkedIn), manteniendo rechazo a plantillas sintéticas.
+* **Changed:** Ajustado el rango de penalización en `prioritizeCandidates` ([src/Main.gs](src/Main.gs)) y subida la versión a `2.8.6` en [src/Config.gs](src/Config.gs).
+
+---
+
+## [2.8.5] - 2026-12-07
+### 🗑️ Eliminación Completa de WeWorkRemotely
+#### Planeación y Causa Raíz
+Se decidió retirar WeWorkRemotely como fuente de vacantes debido a su esquema de pago para publicación/acceso y experiencia confusa para el usuario final.
+
+#### Cambios Implementados
+* **Removed:** Eliminadas las 8 URLs RSS de `weworkremotely.com` de `RSS_FEEDS` en [src/Config.gs](src/Config.gs) y su referencia en [README.md](README.md).
+* **Changed:** Excluido `weworkremotely.com` de `isRemoteBoardUrl` e `isEnglishDomain` y añadido bloqueo explícito en `isExcludedRole` dentro de [src/TextSanitizer.gs](src/TextSanitizer.gs) para impedir ingesta desde correos y purgar filas existentes del portal web y Google Sheets (`cleanCorruptedRows()`).
+* **Removed:** Removido `weworkremotely.com` de `skipDomains` en [src/EnrichmentService.gs](src/EnrichmentService.gs) y subida la versión a `2.8.5` en [src/Config.gs](src/Config.gs).
+
+---
+
 ## [2.8.4] - 2026-12-07
 ### ⚡ Ejecución Paralela en Gmail IA, Circuit Breaker de Modelos y Truncado RSS
 #### Planeación y Causa Raíz
