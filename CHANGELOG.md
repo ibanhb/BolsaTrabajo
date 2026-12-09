@@ -6,6 +6,19 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [2.9.4] - 2026-12-08
+### 🇪🇸 Corrección de Detección y Separación de Vacantes en Español
+#### Planeación y Causa Raíz
+Vacantes redactadas en español con título anglosajón (típico en GetOnBoard, Jooble y JSearch, ej. `"Customer Support Specialist"`, `"Backend Engineer"`) eran clasificadas prematuramente como `"Inglés"` en `detectLanguage()` antes de evaluar su descripción original, y además `sanitizeExistingRow()` / `reclasificarIdiomasBaseDeDatos()` sobrescribían a `"Inglés"` registros ya guardados como `"Español"`.
+
+#### Cambios Implementados
+* **Fixed:** `detectLanguage` en [src/TextSanitizer.gs](src/TextSanitizer.gs) ahora evalúa primero el idioma real de la descripción cruda (`scoreEs` vs `scoreEn`) antes de aplicar `hasEnMarkers`, evitando etiquetar como `"Inglés"` ofertas en español con título en inglés.
+* **Changed:** `hasSpanishTitleMarkers` añade términos frecuentes (`soporte`, `remoto`, `remota`, `teletrabajo`, `desde casa`).
+* **Fixed:** `resolvePortalLanguage` en [src/WebController.gs](src/WebController.gs) normaliza variantes (`espanol`, `es`, `ingles`, `en`), y `sanitizeExistingRow` / `reclasificarIdiomasBaseDeDatos` en [src/DatabaseService.gs](src/DatabaseService.gs) preservan la clasificación válida existente en la hoja.
+* **Changed:** `prioritizeCandidates` en [src/Main.gs](src/Main.gs) eleva el bono de `Español` a `+6` para liderar el lote hacia Gemini; versión actualizada a `2.9.4` en [src/Config.gs](src/Config.gs).
+
+---
+
 ## [2.9.3] - 2026-12-08
 ### 🌎 Soporte Remoto en Español / Hispanoamérica y Preservación de Históricos
 #### Planeación y Causa Raíz

@@ -104,7 +104,8 @@ function sanitizeExistingRow(row) {
   const rawCat = cat || detectCategory(title, reqs);
   const safeCat = rawCat === 'General / Remoto' ? 'General' : rawCat;
   const safeReport = reportDate instanceof Date ? reportDate.toISOString() : String(reportDate || '').trim();
-  return [safeDate, title, company, "Remoto", cleanLoc, reqs, link, detectLanguage(title, link, ""), safeCat, Math.max(0, parseInt(vistas || 0, 10) || 0), safeReport];
+  const safeLang = resolvePortalLanguage(title, link, lang);
+  return [safeDate, title, company, "Remoto", cleanLoc, reqs, link, safeLang, safeCat, Math.max(0, parseInt(vistas || 0, 10) || 0), safeReport];
 }
 
 /**
@@ -193,9 +194,7 @@ function reclasificarIdiomasBaseDeDatos() {
   let countEn = 0;
 
   const updatedLangs = data.map(row => {
-    const title = String(row[1] || '');
-    const link = String(row[6] || '');
-    const lang = detectLanguage(title, link, "");
+    const lang = resolvePortalLanguage(String(row[1] || ''), String(row[6] || ''), row[7]);
     if (lang === "Español") countEs++; else countEn++;
     return [lang];
   });

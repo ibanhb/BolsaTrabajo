@@ -8,10 +8,11 @@
 function prioritizeCandidates(rawJobs) {
   const rank = j => {
     let score = 0;
-    if (j.idioma === 'Español') score += 4;
+    const descLen = String(j.description || '').length;
+    if (j.idioma === 'Español') score += descLen >= 60 ? 6 : 2;
     if (j.worldwideConfirmed) score += 3;
     if (isRemoteBoardUrl(j.link)) score += 1;
-    if (!isRemoteBoardUrl(j.link) && String(j.description || '').length < 120) score -= 1;
+    if (!isRemoteBoardUrl(j.link) && descLen < 120) score -= 1;
     if (String(j.link || '').toLowerCase().includes('himalayas.app') && !j.worldwideConfirmed) score -= 2;
     return score;
   };

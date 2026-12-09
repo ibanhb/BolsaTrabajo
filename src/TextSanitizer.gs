@@ -330,8 +330,8 @@ function hasSpanishTitleMarkers(title) {
     "analista", "coordinador", "coordinadora", "agente", "servicio al cliente", "atencion al cliente",
     "ventas", "facturacion", "cobranza", "contable", "disenador", "disenadora", "profesor", "profesora",
     "traductor", "traductora", "redactor", "redactora", "creador", "creadora", "pasante", "practicante",
-    "practicas", "becario", "especialista", "experto", "gerente", "lider", " de ", " con ", " del ",
-    " para ", " por ", "bilingue", "en espanol", "en linea", "en remoto"
+    "practicas", "becario", "especialista", "experto", "gerente", "lider", "soporte", "remoto", "remota", " de ", " con ", " del ",
+    " para ", " por ", "bilingue", "en espanol", "en linea", "en remoto", "desde casa", "teletrabajo"
   ];
   return markers.some(m => t.includes(m));
 }
@@ -370,19 +370,19 @@ function detectLanguage(title, link, rawDesc) {
 
   if (isEnDomain && !hasEsMarkers) return "Inglés";
   if (hasEsMarkers && !normTitle.includes("english tutor")) return "Español";
-  if (hasEnMarkers && !hasEsMarkers) return "Inglés";
 
   const t = " " + normalizeText(rawDesc || title) + " ";
-  const markersEs = [" de ", " la ", " el ", " en ", " y ", " los ", " las ", " del ", " por ", " para ", " con ", " una ", " un "];
-  const markersEn = [" the ", " and ", " to ", " of ", " in ", " for ", " with ", " is ", " you ", " will ", " our ", " are ", " team "];
+  const markersEs = [" de ", " la ", " el ", " en ", " y ", " los ", " las ", " del ", " por ", " para ", " con ", " una ", " un ", " experiencia ", " requisitos ", " trabajo ", " equipo "];
+  const markersEn = [" the ", " and ", " to ", " of ", " in ", " for ", " with ", " is ", " you ", " will ", " our ", " are ", " team ", " requirements ", " experience "];
 
   let scoreEs = 0;
   let scoreEn = 0;
   markersEs.forEach(w => { if (t.includes(w)) scoreEs++; });
   markersEn.forEach(w => { if (t.includes(w)) scoreEn++; });
 
-  if (scoreEn > scoreEs) return "Inglés";
   if (scoreEs > scoreEn) return "Español";
+  if (scoreEn > scoreEs) return "Inglés";
+  if (hasEnMarkers && !hasEsMarkers) return "Inglés";
   return isEnDomain ? "Inglés" : "Español";
 }
 

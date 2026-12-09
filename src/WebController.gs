@@ -20,6 +20,9 @@ function doGet() {
  */
 function resolvePortalLanguage(title, link, rawLang) {
   let lang = String(rawLang || '').trim();
+  const norm = normalizeText(lang);
+  if (norm === 'espanol' || norm === 'es') lang = 'Español';
+  else if (norm === 'ingles' || norm === 'en') lang = 'Inglés';
   if (!lang || (lang === "Español" && isEnglishDomain(link) && !hasSpanishTitleMarkers(title))) {
     lang = detectLanguage(title, link, "");
   }
