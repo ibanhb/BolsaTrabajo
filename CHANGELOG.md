@@ -6,6 +6,18 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [2.9.5] - 2026-12-09
+### 📊 Lectura Dinámica de Columnas `Idioma` y `Categoría de Nicho` en Google Sheets
+#### Planeación y Causa Raíz
+`WebController.gs` y `DatabaseService.gs` leían índices fijos (`row[7]`, `row[8]`) y `resolvePortalLanguage` sobrescribía `"Español"` cuando el enlace correspondía a un dominio anglosajón (`jobicy.com`, `remotive.com`, etc.), ignorando las declaraciones explícitas de **Idioma** y **Categoría de Nicho** presentes en la hoja de Google Sheets.
+
+#### Cambios Implementados
+* **Added:** `resolveSheetColumnMap`, `getSheetColInfo` y `placeFieldsInRow` en [src/DatabaseService.gs](src/DatabaseService.gs) para mapear dinámicamente columnas desde los encabezados reales de la fila 1 (`Idioma`, `Categoría de Nicho`, `Vistas`, `Fecha Reporte`, etc.), tanto al leer para el portal como al guardar o limpiar filas.
+* **Fixed:** `resolvePortalLanguage` en [src/WebController.gs](src/WebController.gs) respeta incondicionalmente cualquier declaración explícita en la columna `Idioma` (`Español`, `Inglés`, `Otro` y variantes) e infiere solo cuando la celda está vacía.
+* **Changed:** `getPortalData` y `buildPortalRow` en [src/WebController.gs](src/WebController.gs) pasan el mapa de columnas real de la hoja; versión actualizada a `2.9.5` en [src/Config.gs](src/Config.gs).
+
+---
+
 ## [2.9.4] - 2026-12-08
 ### 🇪🇸 Corrección de Detección y Separación de Vacantes en Español
 #### Planeación y Causa Raíz
