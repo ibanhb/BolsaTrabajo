@@ -6,6 +6,19 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [2.9.3] - 2026-12-08
+### 🌎 Soporte Remoto en Español / Hispanoamérica y Preservación de Históricos
+#### Planeación y Causa Raíz
+El bloqueo geográfico estricto hacia `LATAM` y países hispanohablantes (`México`, `Colombia`, `Argentina`, `Chile`, `Perú`, `España`) eliminaba casi el 100% de las vacantes remotas en español (que rara vez incluyen la palabra `"Worldwide"`), dejando visible casi únicamente contenido en inglés; además `sanitizeExistingRow` borraba filas históricas tras caducar su reporte.
+
+#### Cambios Implementados
+* **Changed:** `isRestrictedLocation` e `isRestrictedRegion` en [src/TextSanitizer.gs](src/TextSanitizer.gs) ahora admiten vacantes 100% remotas abiertas a **Global** o **Hispanoamérica / LATAM**, manteniendo el bloqueo a países cerrados ajenos (`US-only`, `UK`, `Brasil`, `Filipinas`, `Canadá`, `Australia`, etc.) y empleos presenciales/híbridos.
+* **Changed:** Reglas 2, 3 y 4 en [src/GeminiService.gs](src/GeminiService.gs) ajustadas para admitir explícitamente teletrabajo en Español e Inglés con alcance global o hispanoamericano.
+* **Changed:** `sanitizeExistingRow` en [src/DatabaseService.gs](src/DatabaseService.gs) conserva los registros históricos en Google Sheets sin borrarlos tras expirar el reporte (el ocultamiento sigue ocurriendo en [src/WebController.gs](src/WebController.gs)), manteniendo intactos `DIAS_MAXIMOS_FEEDS = 7` y `DIAS_MAXIMOS_PORTAL = 15`.
+* **Added:** 4 categorías de **GetOnBoard** en [src/Config.gs](src/Config.gs) (`programming`, `sysadmin-devops-qa`, `data-science-analytics`, `mobile-dev`) y consultas reales en español para `JSEARCH_QUERIES` y `JOOBLE_QUERIES`.
+
+---
+
 ## [2.9.2] - 2026-12-08
 ### 🛡️ Estabilización de Gemini (`gemini-3.1-flash-lite` Único por Defecto)
 #### Planeación y Causa Raíz

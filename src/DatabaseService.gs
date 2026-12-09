@@ -82,7 +82,7 @@ function sanitizeJobRow(job, dateMap, today) {
 }
 
 /**
- * Normaliza y depura filas históricas: conserva únicamente vacantes 100% remotas globales.
+ * Normaliza y sanea filas existentes sin eliminar registros históricos ni caducados en el portal.
  */
 function sanitizeExistingRow(row) {
   let [date, title, company, mod, loc, reqs, link, lang, cat, vistas, reportDate] = row;
@@ -101,7 +101,6 @@ function sanitizeExistingRow(row) {
   reqs = cleanSyntheticReqs(reqs, true);
   if (/^https?:\/\//i.test(reqs) || !reqs) return null;
   const safeDate = parseYmdDate(date) || Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd");
-  if (isReportExpired(reportDate) && !isRecentDate(safeDate, DIAS_MAXIMOS_FEEDS)) return null;
   const rawCat = cat || detectCategory(title, reqs);
   const safeCat = rawCat === 'General / Remoto' ? 'General' : rawCat;
   const safeReport = reportDate instanceof Date ? reportDate.toISOString() : String(reportDate || '').trim();

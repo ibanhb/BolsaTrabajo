@@ -2,7 +2,7 @@
 // MÓDULO: CONFIGURACIÓN GENERAL DEL SISTEMA (Config.gs)
 // ========================================================
 
-const VERSION_SISTEMA = "2.9.2";
+const VERSION_SISTEMA = "2.9.3";
 const DIAS_MAXIMOS_FEEDS = 7; // Ingesta de feeds y APIs: analiza solo vacantes de los últimos 7 días
 const DIAS_MAXIMOS_PORTAL = 15; // Portal Web: muestra ofertas de hasta 15 días y luego se ocultan
 const HORAS_EXPIRACION_REPORTE = 24; // Horas antes de ocultar del portal una vacante marcada con pulgar abajo
@@ -34,6 +34,10 @@ const JSON_FEEDS = [
   { name: "GetOnBoard", url: "https://www.getonbrd.com/api/v0/categories/design-ux/jobs" },
   { name: "GetOnBoard", url: "https://www.getonbrd.com/api/v0/categories/customer-support/jobs" },
   { name: "GetOnBoard", url: "https://www.getonbrd.com/api/v0/categories/content-creation/jobs" },
+  { name: "GetOnBoard", url: "https://www.getonbrd.com/api/v0/categories/programming/jobs" },
+  { name: "GetOnBoard", url: "https://www.getonbrd.com/api/v0/categories/sysadmin-devops-qa/jobs" },
+  { name: "GetOnBoard", url: "https://www.getonbrd.com/api/v0/categories/data-science-analytics/jobs" },
+  { name: "GetOnBoard", url: "https://www.getonbrd.com/api/v0/categories/mobile-dev/jobs" },
   { name: "Arbeitnow", url: "https://www.arbeitnow.com/api/job-board-api" }
 ];
 
@@ -41,14 +45,14 @@ const JSON_FEEDS = [
 const JSEARCH_MIN_INTERVAL_HOURS = 12; // Máx. 2 ciclos/día (~120 req/mes <= tope gratuito ~150-200)
 const JSEARCH_MONTHLY_LIMIT = 140; // Tope mensual de seguridad en Script Properties
 const JSEARCH_QUERIES = [
-  "remote work from anywhere software support sales assistant",
-  "trabajo remoto cualquier parte del mundo soporte marketing"
+  "trabajo remoto español soporte ventas asistente administrativo",
+  "remote developer marketing support LATAM worldwide"
 ];
 const JOOBLE_MIN_INTERVAL_HOURS = 6; // Máx. 4 ciclos/día
 const JOOBLE_DAILY_LIMIT = 24; // Tope diario seguro (cuota gratuita Jooble: 100 req/día)
 const JOOBLE_QUERIES = [
-  { keywords: "remote worldwide anywhere", location: "Remote", page: 1 },
-  { keywords: "remoto desde casa mundial", location: "Remoto", page: 1 }
+  { keywords: "remoto teletrabajo desde casa", location: "Remoto", page: 1 },
+  { keywords: "remote work from anywhere support assistant", location: "Remote", page: 1 }
 ];
 
 // Palabras clave de los 18 nichos permitidos (sincronizado con GeminiService.gs)

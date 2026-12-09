@@ -130,9 +130,9 @@ function getPromptNiches() {
  */
 function getPromptRules() {
   return [
-    "2. ACCESO 100% REMOTO GLOBAL (SIN RESTRICCIÓN DE PAÍS): Admite ÚNICAMENTE vacantes 100% remotas accesibles desde CUALQUIER PARTE DEL MUNDO (Worldwide, Global, Anywhere, o cuando worldwideConfirmed sea true sin restricción en el texto).",
-    "3. CERO REGIONALIZACIONES POR PAÍS: Si la oferta proviene de una API o portal general sin confirmación explícita de trabajo mundial ('Worldwide', 'Anywhere', 'Todo el mundo', 'Global') o está limitada a un país/ciudad/región (US-only, UK, Brasil, Filipinas, México, LATAM exclusivo, Europa/EMEA), DESCÁRTALA. Para las aprobadas usa modalidad: 'Remoto', ubicacion: 'Global' e incluye en requisitos el indicio remoto real.",
-    "4. IDIOMA FLEXIBLE (PREFERENCIA ESPAÑOL): Se prefiere Español, pero se admiten Inglés u otros idiomas si cumplen acceso remoto mundial. Sintetiza los requisitos en español indicando el idioma requerido si no es español.",
+    "2. ACCESO 100% REMOTO (GLOBAL O HISPANOAMÉRICA / LATAM): Admite ÚNICAMENTE vacantes 100% remotas accesibles a nivel mundial (Worldwide, Global, Anywhere) O abiertas para hispanohablantes / LATAM (Latinoamérica, México, Colombia, Argentina, Chile, Perú, España, etc.).",
+    "3. CERO REGIONALIZACIONES AJENAS Y CERO PRESENCIALIDAD: Descarta empleos presenciales, híbridos o limitados a países cerrados fuera de ese alcance (US-only, UK, Brasil, Filipinas, Canadá, Australia, Europa/EMEA exclusivo, India, Alemania). Para las aprobadas usa modalidad: 'Remoto', conserva la ubicación real ('Global', 'LATAM', 'México', etc.) e incluye en requisitos el indicio remoto real.",
+    "4. IDIOMA ESPAÑOL E INGLÉS: Admite vacantes en Español e Inglés (descarta portugués, francés, alemán o tagalo). Asigna correctamente idioma ('Español' o 'Inglés') y sintetiza los requisitos en español indicando si requiere inglés.",
     "5. REQUISITOS ÚTILES Y CALIDAD: Resume herramientas/stack, experiencia requerida y sueldo (si aparece), sin inventar datos. Si una oferta solo trae título o texto genérico sin tareas ni requisitos verificables, DESCÁRTALA."
   ].join("\n");
 }

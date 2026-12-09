@@ -235,9 +235,9 @@ function isWorldwideText(text) {
 }
 
 /**
- * Evalúa si la ubicación restringe la oferta a un país, ciudad o región cerrada (solo admite Global / Worldwide / Anywhere).
+ * Evalúa si la ubicación restringe la oferta a países/regiones cerradas ajenas (admite Global y LATAM/Hispanoamérica).
  * @param {string} location - Ubicación declarada en la oferta.
- * @return {boolean} True si exige residir en un país o región específica.
+ * @return {boolean} True si exige residir en un país o región cerrada fuera de alcance.
  */
 function isRestrictedLocation(location) {
   const loc = normalizeText(stripSyntheticRemoteText(location || ''));
@@ -245,31 +245,30 @@ function isRestrictedLocation(location) {
   const isWorldwide = isWorldwideText(loc);
   const restrictedAreas = [
     "uk", "gb", "united kingdom", "reino unido", "great britain", "england", "scotland", "wales", "london", "londres",
-    "usa", "united states", "estados unidos", "eeuu", "us only", "north america", "latam", "latin america", "latinoamerica",
+    "usa", "united states", "estados unidos", "eeuu", "us only", "north america",
     "brazil", "brasil", "sao paulo", "rio de janeiro", "philippines", "filipinas", "philippine", "manila", "cebu", "davao", "makati",
     "europe", "europa", "emea", "apac", "canada", "australia", "new zealand", "germany", "alemania", "berlin",
     "france", "francia", "paris", "portugal", "lisboa", "netherlands", "amsterdam", "ireland", "dublin",
-    "italy", "italia", "poland", "polonia", "switzerland", "india", "singapore", "spain", "espana", "madrid", "barcelona",
-    "mexico", "cdmx", "guadalajara", "monterrey", "colombia", "bogota", "chile", "santiago", "argentina", "buenos aires", "peru", "lima"
+    "italy", "italia", "poland", "polonia", "switzerland", "india", "singapore"
   ];
   if (hasWordMatch(loc, restrictedAreas) && (!isWorldwide || /\bonly\b|\bsolo\b|\bexclusiv/.test(loc))) return true;
-  const shortCodes = /\b(?:us|gb|ph|br|sp|rj|mx|co|cl|ar|es|de|fr|nl|ca|au)\b/i;
+  const shortCodes = /\b(?:us|gb|ph|br|sp|rj|de|fr|nl|ca|au)\b/i;
   return !isWorldwide && loc.length <= 25 && shortCodes.test(loc);
 }
 
 /**
- * Detecta restricciones de país/región en título, descripción o ubicación para garantizar acceso mundial.
+ * Detecta restricciones de país/región en título, descripción o ubicación (bloquea US-only, UK, Brasil, Filipinas, etc.).
  * @param {string} title - Título de la vacante.
  * @param {string} description - Descripción o requisitos.
  * @param {string} location - Ubicación declarada.
- * @return {boolean} True si la oferta limita la contratación a un país o región cerrada.
+ * @return {boolean} True si la oferta limita la contratación a un país o región cerrada ajena.
  */
 function isRestrictedRegion(title, description, location) {
   if (isRestrictedLocation(location)) return true;
   const t = normalizeText(title || '');
-  const titleCountries = ["brasil", "brazil", "sao paulo", "rio de janeiro", "philippines", "filipinas", "manila", "cebu", "davao", "makati", "united kingdom", "reino unido", "england", "london", "united states", "estados unidos", "germany", "alemania", "australia", "portugal", "colombia", "argentina", "chile", "mexico", "canada"];
+  const titleCountries = ["brasil", "brazil", "sao paulo", "rio de janeiro", "philippines", "filipinas", "manila", "cebu", "davao", "makati", "united kingdom", "reino unido", "england", "london", "united states", "estados unidos", "germany", "alemania", "australia", "portugal", "canada"];
   if (hasWordMatch(t, titleCountries)) return true;
-  if (/\bhome\s*office\s*(?:sp|rj|mg|brasil|brazil|br|ph|mx|cdmx)\b/i.test(t) || /(?:\(|\[|\/|-|\|)\s*(?:uk|gb|us|usa|ph|br|sp|rj|au|ca|de|eu|emea|apac|mx|co|cl|ar)\s*(?:\)|\]|$|\s+(?:only|remoto|remote))/i.test(t)) return true;
+  if (/\bhome\s*office\s*(?:sp|rj|mg|brasil|brazil|br|ph)\b/i.test(t) || /(?:\(|\[|\/|-|\|)\s*(?:uk|gb|us|usa|ph|br|sp|rj|au|ca|de|eu|emea|apac)\s*(?:\)|\]|$|\s+(?:only|remoto|remote))/i.test(t)) return true;
 
   const full = normalizeText(`${title || ''} ${description || ''} ${location || ''}`);
   const hardRestrictions = [
@@ -278,7 +277,7 @@ function isRestrictedRegion(title, description, location) {
     "brazil only", "only in brazil", "based in brazil", "residir no brasil", "somente brasil", "exclusivo para brasil", "apenas brasil", "solo brasil", "regime clt", "contratacao clt", "home office sp", "home office rj",
     "philippines only", "only in the philippines", "based in the philippines", "residents of the philippines", "ph only", "ph-based", "filipino only", "filipinos only",
     "must reside in the us", "must reside in the uk", "must reside in canada", "must reside in europe", "must reside in brazil", "must reside in the philippines",
-    "must be based in the us", "must be based in the uk", "must be based in europe", "europe only", "eu only", "emea only", "apac only", "canada only", "australia only", "latam only"
+    "must be based in the us", "must be based in the uk", "must be based in europe", "europe only", "eu only", "emea only", "apac only", "canada only", "australia only"
   ];
   return hasWordMatch(full, hardRestrictions);
 }
