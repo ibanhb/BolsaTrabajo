@@ -137,11 +137,23 @@ function isExplicitlyRemote(text) {
   const norm = normalizeText(text);
   const markers = [
     "remoto", "remota", "remotos", "remotas", "remote", "remotely",
-    "home office", "teletrabajo", "a distancia", "en linea", "desde casa",
-    "trabajo desde casa", "work from home", "wfh", "telecommute",
-    "work from anywhere", "100% virtual", "trabajo virtual", "modalidad virtual"
+    "home office", "homeoffice", "fully_remote", "fully remote",
+    "remote_local", "remote local", "teletrabajo", "a distancia",
+    "en linea", "desde casa", "trabajo desde casa", "work from home",
+    "wfh", "telecommute", "work from anywhere", "100% virtual",
+    "trabajo virtual", "modalidad virtual"
   ];
   return hasWordMatch(norm, markers);
+}
+
+/**
+ * Detecta plantillas sintéticas heredadas que no aportan descripción ni evidencia real.
+ * @param {string} text - Descripción o requisitos de la vacante.
+ * @return {boolean} True si es una frase autogenerada sin detalles reales.
+ */
+function isSyntheticPlaceholder(text) {
+  const norm = normalizeText(text || '');
+  return norm.includes('consulta los detalles en el enlace oficial') || /^oportunidad (?:remota )?(?:para|en)\b/.test(norm);
 }
 
 /**
@@ -389,20 +401,20 @@ function detectLanguage(title, link, rawDesc) {
 const CATEGORY_RULES = [
   { name: "Asistencia Virtual", terms: ["data entry", "asistent", "agenda", "back office"] },
   { name: "Entrenamiento de IA y Calidad de Datos", terms: ["ai trainer", "data annotator", "rlhf", "qa tester", "data quality"] },
-  { name: "DevOps y Cloud", terms: ["devops", "sre", "reliability", "cloud", "kubernetes", "azure", "aws", "weblogic", "architect", "sysadmin"] },
-  { name: "Ciberseguridad y Soporte TI", terms: ["cibersegur", "cybersecurity", "security", "soc analyst", "pentester", "audit", "soporte ti", "it support", "redes", "help desk"] },
+  { name: "Ciberseguridad y Soporte TI", terms: ["cibersegur", "cybersecurity", "security", "soc analyst", "pentester", "audit", "soporte ti", "it support", "analista ti", "it service manager", "redes", "help desk"] },
+  { name: "DevOps y Cloud", terms: ["devops", "sre", "reliability", "cloud", "kubernetes", "azure", "aws", "weblogic", "architect", "sysadmin", "arquitecto de integraciones"] },
   { name: "Gestión de Proyectos y Operaciones", terms: ["project manager", "scrum master", "product owner", "product manager", "operations manager", "revops", "gestion de proyectos"] },
   { name: "Recursos Humanos y Reclutamiento", terms: ["talent acquisition", "reclutad", "recruiter", "recruiting", "people operations", "hrbp", "recursos humanos", "human resources"] },
   { name: "Salud y Telemedicina", terms: ["medical billing", "health coach", "telemedicin", "healthcare", "patient coordinator", "psicolog"] },
   { name: "Legal y Cumplimiento", terms: ["paralegal", "contract manager", "compliance", "data privacy", "propiedad intelectual", "legal counsel"] },
-  { name: "Logística y Cadena de Suministro", terms: ["supply chain", "dispatcher", "procurement", "freight broker", "logist", "compras"] },
+  { name: "Logística y Cadena de Suministro", terms: ["supply chain", "dispatcher", "procurement", "freight broker", "logist", "transportation", "compras"] },
   { name: "Bienes Raíces y Seguros", terms: ["real estate", "transaction coordinator", "claims adjuster", "bienes raices", "seguros", "insurance"] },
-  { name: "Ventas y SDR", terms: ["sdr", "bdr", "ventas", "sales", "closer", "comercial"] },
-  { name: "IA y Datos", test: t => t.includes("machine learning") || (t.includes("data") && !t.includes("data entry")) || /(?:^|[^a-z0-9])(?:ia|ai)(?:[^a-z0-9]|$)/.test(t) || t.includes("artificial") || t.includes("analytics") },
-  { name: "Desarrollo de Software", terms: ["develop", "software", "frontend", "backend", "programad", "full stack", "fullstack", "react", "python", "java", "node"] },
-  { name: "Diseño / Multimedia", terms: ["ui/ux", "diseno", "design", "video", "multimedia"] },
+  { name: "Ventas y SDR", terms: ["sdr", "bdr", "ventas", "sales", "closer", "comercial", "account executive"] },
+  { name: "IA y Datos", test: t => t.includes("machine learning") || (t.includes("data") && !t.includes("data entry")) || /(?:^|[^a-z0-9])(?:ia|ai)(?:[^a-z0-9]|$)/.test(t) || t.includes("artificial") || t.includes("analytics") || t.includes("business analytics") },
+  { name: "Desarrollo de Software", terms: ["develop", "software", "frontend", "backend", "programad", "full stack", "fullstack", "desarrollo web", "tech lead", "technical lead", "lider tecnico", "product engineer", "salesforce", "qa automatizador", "ingenier de sistemas", "ingeniero de sistemas", "react", "python", "java", "node"] },
+  { name: "Diseño / Multimedia", terms: ["ui/ux", "ux/ui", "diseno", "disenador", "design", "video", "multimedia"] },
   { name: "Marketing Digital", terms: ["marketing", "social media", "community", "seo", "ads", "copywriter"] },
-  { name: "Atención al Cliente", terms: ["soporte", "support", "customer", "atencion"] },
+  { name: "Atención al Cliente", terms: ["soporte", "support", "customer", "atencion", "agente servicio", "billing success", "onboarding", "monitoreo"] },
   { name: "Finanzas y Contabilidad", terms: ["contab", "accountant", "factura", "cobranza", "finanz"] },
   { name: "Educación", terms: ["tutor", "profesor", "teacher", "capacitad", "educa"] },
   { name: "Traducción", terms: ["traduc", "translat", "biling", "interpre"] }

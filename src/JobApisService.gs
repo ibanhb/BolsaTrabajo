@@ -62,30 +62,23 @@ function executeQuotaControlledApi(propKey, periodKey, limit, minHours, reqs, pa
 }
 
 /**
- * Convierte un registro JSON de JSearch (RapidAPI) al formato estándar si es remoto y reciente.
+ * Extrae un registro crudo de JSearch (RapidAPI) sin filtrar antes de guardar (modelo ELT).
  */
-function mapSingleJSearchJob(item, existingLinks, dateMap) {
+function extractRawJSearchJob(item, existingLinks, dateMap) {
   const opts = Array.isArray(item.apply_options) ? item.apply_options : [];
   const link = String(item.job_apply_link || (opts[0] && opts[0].apply_link) || "").trim();
   const title = String(item.job_title || "").trim();
-  const rawDesc = String(item.job_description || "").replace(/<[^>]*>?/gm, " ").replace(/\s+/g, " ").trim();
-  const salary = item.job_salary_string ? `Sueldo: ${item.job_salary_string}. ` : "";
-  const rawLoc = [item.job_location, item.job_country].filter(Boolean).join(", ");
   if (!link || !title || existingLinks.has(link)) return null;
-
   const fecha = normalizeDate(item.job_posted_at_timestamp || item.job_posted_at_datetime_utc);
-  if (!isRecentDate(fecha, DIAS_MAXIMOS_FEEDS) || isExcludedRole(title, rawDesc, rawLoc, link)) return null;
-  const apiRemote = item.job_is_remote === true && !isPresentialJob(title, `${rawDesc} ${rawLoc}`);
-  if (!apiRemote && !isConfirmedRemote(title, rawDesc, rawLoc, link)) return null;
-
-  const remotePrefix = apiRemote && !hasRemoteIndications(title, rawDesc, rawLoc) ? "Modalidad remota confirmada. " : "";
-  const desc = `${salary}${remotePrefix}${rawDesc}`.trim();
-  const ww = isWorldwideText(`${rawLoc} ${title} ${desc}`);
+  if (!isRecentDate(fecha, DIAS_MAXIMOS_FEEDS)) return null;
+  const rawDesc = String(item.job_description || "").replace(/<[^>]*>?/gm, " ").replace(/\s+/g, " ").trim();
   dateMap.set(link, fecha);
   return {
     title, company: String(item.employer_name || "").trim(), link, fechaPublicacion: fecha,
-    modalidad: "Remoto", location: rawLoc || (ww ? "Global" : ""), worldwideConfirmed: ww,
-    description: desc.substring(0, 1800), idioma: detectLanguage(title, link, desc), source: "JSearch"
+    rawModality: item.job_is_remote === true ? "Remoto" : "",
+    rawLocation: [item.job_location, item.job_country].filter(Boolean).join(", "),
+    salary: String(item.job_salary_string || "").trim(),
+    description: rawDesc.substring(0, 2500), source: "JSearch"
   };
 }
 
@@ -106,32 +99,25 @@ function fetchJSearchJobs(existingLinks, dateMap) {
     headers: { "X-RapidAPI-Key": apiKey, "X-RapidAPI-Host": "jsearch.p.rapidapi.com" }
   }));
   return executeQuotaControlledApi("QUOTA_JSEARCH", monthKey, limit, minH, reqs, json =>
-    (json.data || []).map(item => mapSingleJSearchJob(item, existingLinks, dateMap)).filter(Boolean)
+    (json.data || []).map(item => extractRawJSearchJob(item, existingLinks, dateMap)).filter(Boolean)
   );
 }
 
 /**
- * Convierte un resultado de Jooble API validando teletrabajo confirmado y sin restricción geográfica.
+ * Extrae un resultado crudo de Jooble API sin prefiltrar modalidad/región (modelo ELT).
  */
-function mapSingleJoobleJob(item, existingLinks, dateMap) {
+function extractRawJoobleJob(item, existingLinks, dateMap) {
   const link = String(item.link || "").trim();
   const title = String(item.title || "").trim();
-  const rawLoc = String(item.location || "").trim();
-  const snippet = String(item.snippet || "").replace(/<[^>]*>?/gm, " ").replace(/\s+/g, " ").trim();
-  const salary = item.salary ? `Sueldo: ${item.salary}. ` : "";
-  const desc = `${salary}${snippet}`.trim();
   if (!link || !title || existingLinks.has(link)) return null;
-
   const fecha = normalizeDate(item.updated || "");
-  if (!isRecentDate(fecha, DIAS_MAXIMOS_FEEDS) || isExcludedRole(title, desc, rawLoc, link)) return null;
-  if (!isConfirmedRemote(title, desc, rawLoc, link)) return null;
-
-  const ww = isWorldwideText(`${rawLoc} ${title} ${desc}`);
+  if (!isRecentDate(fecha, DIAS_MAXIMOS_FEEDS)) return null;
+  const snippet = String(item.snippet || "").replace(/<[^>]*>?/gm, " ").replace(/\s+/g, " ").trim();
   dateMap.set(link, fecha);
   return {
     title, company: String(item.company || "").trim(), link, fechaPublicacion: fecha,
-    modalidad: "Remoto", location: rawLoc || (ww ? "Global" : ""), worldwideConfirmed: ww,
-    description: desc.substring(0, 1800), idioma: detectLanguage(title, link, desc), source: "Jooble"
+    rawModality: "", rawLocation: String(item.location || "").trim(),
+    salary: String(item.salary || "").trim(), description: snippet.substring(0, 2500), source: "Jooble"
   };
 }
 
@@ -152,12 +138,12 @@ function fetchJoobleJobs(existingLinks, dateMap) {
     muteHttpExceptions: true, payload: JSON.stringify(body)
   }));
   return executeQuotaControlledApi("QUOTA_JOOBLE", dayKey, limit, minH, reqs, json =>
-    (json.jobs || []).map(item => mapSingleJoobleJob(item, existingLinks, dateMap)).filter(Boolean)
+    (json.jobs || []).map(item => extractRawJoobleJob(item, existingLinks, dateMap)).filter(Boolean)
   );
 }
 
 /**
- * Orquesta JSearch y Jooble deduplicando enlaces antes de pasar a enriquecimiento.
+ * Orquesta JSearch y Jooble deduplicando enlaces para ingesta cruda ELT.
  */
 function fetchExternalApiJobs(existingLinks, dateMap, deadline) {
   if (deadline && Date.now() > deadline - 90000) return [];

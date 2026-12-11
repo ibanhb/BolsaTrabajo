@@ -8,25 +8,59 @@ const SHEET_DEFAULT_COLS = {
 };
 
 /**
- * Detecta las posiciones reales de cada columna leyendo los encabezados de la fila 1 del Sheet.
+ * Clasifica un texto de encabezado en su campo lógico evitando colisiones de subcadenas.
  */
-function resolveSheetColumnMap(headerRow) {
+function detectHeaderField(k) {
+  if (!k) return '';
+  if (k.includes('reporte') || k.includes('reportado')) return 'fechaReporte';
+  if (k.includes('vista') && !k.includes('entrevista')) return 'vistas';
+  if (k.includes('idioma') || k.includes('lenguaje') || k === 'language') return 'idioma';
+  if (k.includes('categoria') || k.includes('nicho')) return 'categoria';
+  if (k.includes('enlace') || k.includes('link') || k === 'url') return 'enlace';
+  if (k.includes('requisito') || k.includes('descripcion')) return 'requisitos';
+  if (k === 'modalidad' || (k.includes('modalidad') && !k.includes('ubicacion'))) return 'modalidad';
+  if (k.includes('ubicacion')) return 'ubicacion';
+  if (k.includes('empresa') || k.includes('compania')) return 'empresa';
+  if (k === 'puesto' || k === 'titulo' || k.startsWith('puesto') || k.startsWith('titulo')) return 'titulo';
+  if (k === 'fecha' || k.startsWith('fecha')) return 'fecha';
+  return '';
+}
+
+/**
+ * Asigna columnas 1-a-1 por encabezado cuando la hoja no usa la distribución estándar 0..6.
+ */
+function mapByHeadersStrict(headerRow) {
+  const map = { ...SHEET_DEFAULT_COLS };
+  const matched = {};
+  const usedCols = new Set();
+
+  headerRow.forEach((h, i) => {
+    const field = detectHeaderField(normalizeText(String(h || '')).trim());
+    if (field && !(field in matched) && !usedCols.has(i)) {
+      matched[field] = i;
+      usedCols.add(i);
+    }
+  });
+  Object.keys(map).forEach(f => {
+    if (f in matched) map[f] = matched[f];
+    else if (usedCols.has(map[f])) map[f] = -1;
+  });
+  return map;
+}
+
+/**
+ * Resuelve columnas: fija 0..6 si col G contiene URLs reales y lee Idioma/Nicho/Tracking desde col >=7.
+ */
+function resolveSheetColumnMap(headerRow, sampleRows) {
   const map = { ...SHEET_DEFAULT_COLS };
   if (!Array.isArray(headerRow)) return map;
+  const hasUrlAt6 = Array.isArray(sampleRows) && sampleRows.some(r => /^https?:\/\//i.test(String((r && r[6]) || '').trim()));
+  if (!hasUrlAt6) return mapByHeadersStrict(headerRow);
+
   headerRow.forEach((h, i) => {
-    const k = normalizeText(String(h || '')).trim();
-    if (!k) return;
-    if (k.includes('reporte')) map.fechaReporte = i;
-    else if (k.includes('fecha')) map.fecha = i;
-    else if (k.includes('puesto') || k.includes('titulo')) map.titulo = i;
-    else if (k.includes('empresa') || k.includes('compania')) map.empresa = i;
-    else if (k.includes('modalidad')) map.modalidad = i;
-    else if (k.includes('ubicacion')) map.ubicacion = i;
-    else if (k.includes('requisito') || k.includes('descripcion')) map.requisitos = i;
-    else if (k.includes('enlace') || k.includes('link') || k.includes('url')) map.enlace = i;
-    else if (k.includes('idioma') || k.includes('lenguaje')) map.idioma = i;
-    else if (k.includes('categoria') || k.includes('nicho')) map.categoria = i;
-    else if (k.includes('vista')) map.vistas = i;
+    if (i < 7) return;
+    const field = detectHeaderField(normalizeText(String(h || '')).trim());
+    if (field === 'idioma' || field === 'categoria' || field === 'vistas' || field === 'fechaReporte') map[field] = i;
   });
   return map;
 }
@@ -38,7 +72,9 @@ function getSheetColInfo(sheet) {
   if (!sheet || typeof sheet.getLastColumn !== 'function') return { colMap: SHEET_DEFAULT_COLS, width: 11 };
   const width = Math.max(sheet.getLastColumn(), 11);
   const headers = sheet.getRange(1, 1, 1, width).getValues()[0];
-  return { colMap: resolveSheetColumnMap(headers), width };
+  const hasRows = typeof sheet.getLastRow === 'function' && sheet.getLastRow() > 1;
+  const sampleRows = hasRows ? sheet.getRange(2, 1, Math.min(5, sheet.getLastRow() - 1), width).getValues() : [];
+  return { colMap: resolveSheetColumnMap(headers, sampleRows), width };
 }
 
 /**
@@ -62,8 +98,10 @@ function getRegisteredLinks() {
     const lastRow = sheet ? sheet.getLastRow() : 0;
     if (lastRow > 1) {
       const { colMap } = getSheetColInfo(sheet);
-      const data = sheet.getRange(2, colMap.enlace + 1, lastRow - 1, 1).getValues();
-      data.forEach(r => { if (r[0]) links.add(String(r[0]).trim()); });
+      if (colMap.enlace >= 0) {
+        const data = sheet.getRange(2, colMap.enlace + 1, lastRow - 1, 1).getValues();
+        data.forEach(r => { if (r[0]) links.add(String(r[0]).trim()); });
+      }
     }
   } catch (e) {
     Logger.log("Aviso al leer enlaces registrados: " + e.message);
@@ -162,7 +200,7 @@ function sanitizeExistingRow(row, colMap) {
 }
 
 /**
- * Revisa, normaliza y conserva todas las filas históricas en la hoja de cálculo.
+ * Revisa, normaliza y conserva filas históricas abortando si se perdería >50% de la hoja.
  */
 function cleanCorruptedRows() {
   const sheet = getTargetSheet();
@@ -173,6 +211,10 @@ function cleanCorruptedRows() {
   const data = sheet.getRange(2, 1, lastRow - 1, width).getValues();
   const cleanRows = data.map(row => sanitizeExistingRow(row, colMap)).filter(Boolean);
 
+  if (cleanRows.length < Math.ceil(data.length * 0.5)) {
+    Logger.log(`Limpieza abortada por seguridad: conservaría ${cleanRows.length}/${data.length} filas.`);
+    return;
+  }
   sheet.getRange(2, 1, lastRow - 1, width).clearContent();
   if (cleanRows.length > 0) sheet.getRange(2, 1, cleanRows.length, width).setValues(cleanRows);
   Logger.log(`Consolidación terminada: ${cleanRows.length} vacantes preservadas y sincronizadas.`);
@@ -190,10 +232,12 @@ function ensureTrackingHeaders(sheet) {
     if (!String(headers[1] || '').trim()) sheet.getRange(1, 11).setValue('Fecha Reporte');
     return;
   }
-  const hVistas = sheet.getRange(1, colMap.vistas + 1).getValue();
-  const hRep = sheet.getRange(1, colMap.fechaReporte + 1).getValue();
-  if (!String(hVistas || '').trim()) sheet.getRange(1, colMap.vistas + 1).setValue('Vistas');
-  if (!String(hRep || '').trim()) sheet.getRange(1, colMap.fechaReporte + 1).setValue('Fecha Reporte');
+  if (colMap.vistas >= 0 && !String(sheet.getRange(1, colMap.vistas + 1).getValue() || '').trim()) {
+    sheet.getRange(1, colMap.vistas + 1).setValue('Vistas');
+  }
+  if (colMap.fechaReporte >= 0 && !String(sheet.getRange(1, colMap.fechaReporte + 1).getValue() || '').trim()) {
+    sheet.getRange(1, colMap.fechaReporte + 1).setValue('Fecha Reporte');
+  }
 }
 
 /**
@@ -201,9 +245,9 @@ function ensureTrackingHeaders(sheet) {
  */
 function findJobRowByLink(sheet, link, colMap) {
   const lastRow = sheet ? sheet.getLastRow() : 0;
-  if (lastRow <= 1 || !link) return -1;
-  const enlaceCol = (colMap ? colMap.enlace : SHEET_DEFAULT_COLS.enlace) + 1;
-  const urls = sheet.getRange(2, enlaceCol, lastRow - 1, 1).getValues();
+  const enlaceIdx = colMap ? colMap.enlace : SHEET_DEFAULT_COLS.enlace;
+  if (lastRow <= 1 || !link || enlaceIdx < 0) return -1;
+  const urls = sheet.getRange(2, enlaceIdx + 1, lastRow - 1, 1).getValues();
   for (let i = 0; i < urls.length; i++) {
     if (String(urls[i][0] || '').trim() === link) return i + 2;
   }
@@ -223,10 +267,12 @@ function updateJobMetric(link, mode) {
     if (rowNum < 2) return { ok: false };
     ensureTrackingHeaders(sheet);
     if (mode === 'view') {
+      if (colMap.vistas < 0) return { ok: false };
       const nextViews = Math.max(0, parseInt(sheet.getRange(rowNum, colMap.vistas + 1).getValue() || 0, 10) || 0) + 1;
       sheet.getRange(rowNum, colMap.vistas + 1).setValue(nextViews);
       return { ok: true, vistas: nextViews };
     }
+    if (colMap.fechaReporte < 0) return { ok: false };
     const existingReport = String(sheet.getRange(rowNum, colMap.fechaReporte + 1).getValue() || '').trim();
     if (existingReport) return { ok: true, alreadyReported: true, fechaReporte: existingReport };
     const nowIso = new Date().toISOString();
@@ -248,6 +294,7 @@ function reclasificarIdiomasBaseDeDatos() {
   const lastRow = sheet ? sheet.getLastRow() : 0;
   if (lastRow <= 1) return { total: 0, espanol: 0, ingles: 0 };
   const { colMap, width } = getSheetColInfo(sheet);
+  if (colMap.idioma < 0) return { total: 0, espanol: 0, ingles: 0 };
   const data = sheet.getRange(2, 1, lastRow - 1, width).getValues();
   let countEs = 0;
   let countEn = 0;
@@ -264,7 +311,144 @@ function reclasificarIdiomasBaseDeDatos() {
 }
 
 /**
- * Incrementa y retorna de forma persistente el contador de visitas.
+ * Obtiene el conjunto de URLs ya registradas en la pestaña Raw_Vacantes para evitar duplicados.
+ */
+function getRawLinks() {
+  const links = new Set();
+  try {
+    const sheet = typeof getRawSheet === 'function' ? getRawSheet() : null;
+    const lastRow = sheet ? sheet.getLastRow() : 0;
+    if (lastRow > 1) {
+      sheet.getRange(2, 10, lastRow - 1, 1).getValues().forEach(r => {
+        if (r[0]) links.add(String(r[0]).trim());
+      });
+    }
+  } catch (e) {
+    Logger.log("Aviso al leer enlaces crudos: " + e.message);
+  }
+  return links;
+}
+
+/**
+ * Guarda vacantes crudas en Raw_Vacantes sin filtrar por IA ni descartar candidatas tempranas.
+ */
+function saveRawJobsToStaging(rawJobs) {
+  if (!rawJobs || rawJobs.length === 0) return 0;
+  const sheet = typeof getRawSheet === 'function' ? getRawSheet() : null;
+  if (!sheet) return 0;
+  const existing = new Set([...getRegisteredLinks(), ...getRawLinks()]);
+  const ingestedAt = Utilities.formatDate(new Date(), "GMT-6", "yyyy-MM-dd HH:mm");
+  const rows = [];
+
+  rawJobs.forEach(j => {
+    const link = String((j && j.link) || '').trim();
+    const title = String((j && j.title) || '').trim();
+    if (!link || !title || existing.has(link)) return;
+    existing.add(link);
+    rows.push([
+      String(j.fechaPublicacion || '').trim(), ingestedAt, String(j.source || '').trim(),
+      title, String(j.company || '').trim(), String(j.rawModality || j.modalidad || '').trim(),
+      String(j.rawLocation || j.location || '').trim(), String(j.description || '').substring(0, 2500),
+      String(j.salary || '').trim(), link, 'PENDIENTE', ''
+    ]);
+  });
+
+  if (rows.length === 0) return 0;
+  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 12).setValues(rows);
+  Logger.log(`ELT Load: ${rows.length} vacantes crudas guardadas en ${RAW_SHEET_NAME}.`);
+  return rows.length;
+}
+
+/**
+ * Evalúa si una fila de Raw_Vacantes es elegible para pasar a enriquecimiento y curación.
+ */
+function evaluateRawJobEligibility(row, existingLinks) {
+  const estado = String(row[10] || '').trim().toUpperCase();
+  if (estado && estado !== 'PENDIENTE') return { status: 'SKIP' };
+  const link = String(row[9] || '').trim();
+  const title = String(row[3] || '').trim();
+  if (!link || !title || existingLinks.has(link)) return { status: 'DUPLICADA', reason: 'Ya existe en hoja principal' };
+  const fechaPub = String(row[0] || '').trim();
+  if (fechaPub && !isRecentDate(fechaPub, DIAS_MAXIMOS_FEEDS)) return { status: 'DESCARTADA', reason: 'Fecha fuera de vigencia' };
+  const source = String(row[2] || '').trim();
+  const company = String(row[4] || '').trim();
+  const rawMod = String(row[5] || '').trim();
+  const loc = String(row[6] || '').trim() || 'Global';
+  const salary = String(row[8] || '').trim();
+  const desc = salary ? `Sueldo: ${salary}. ${String(row[7] || '').trim()}` : String(row[7] || '').trim();
+  if (isExcludedRole(title, desc, loc, link)) return { status: 'DESCARTADA', reason: 'Presencial, región cerrada o rol excluido' };
+  if (!matchesKeywords(title, desc, loc)) return { status: 'DESCARTADA', reason: 'Fuera de nichos permitidos' };
+  if (isForeignLanguage(`${title} ${desc}`)) return { status: 'DESCARTADA', reason: 'Idioma distinto a Español/Inglés' };
+  if (desc.length < 25 && !isTrustedRemoteSource(source, link)) return { status: 'DESCARTADA', reason: 'Descripción insuficiente' };
+  return {
+    status: 'CANDIDATE',
+    job: {
+      fechaPublicacion: fechaPub, source, title, company, rawModality: rawMod, location: loc,
+      description: desc.substring(0, 2200), link, idioma: detectLanguage(title, link, desc),
+      worldwideConfirmed: isWorldwideText(`${title} ${desc} ${loc}`) || isTrustedRemoteSource(source, link)
+    }
+  };
+}
+
+/**
+ * Lee vacantes PENDIENTE de Raw_Vacantes y clasifica descartes determinísticos vs candidatas.
+ */
+function getPendingRawJobs(existingLinks) {
+  const sheet = typeof getRawSheet === 'function' ? getRawSheet() : null;
+  const lastRow = sheet ? sheet.getLastRow() : 0;
+  if (!sheet || lastRow <= 1) return { sheet, statusRows: [], candidates: [], updates: new Map(), dateMap: new Map() };
+  const data = sheet.getRange(2, 1, lastRow - 1, 12).getValues();
+  const statusRows = data.map(r => [r[10] || 'PENDIENTE', r[11] || '']);
+  const candidates = [];
+  const updates = new Map();
+  const dateMap = new Map();
+
+  data.forEach((row, idx) => {
+    const evalRes = evaluateRawJobEligibility(row, existingLinks);
+    if (evalRes.status === 'CANDIDATE') {
+      evalRes.job._rawIdx = idx;
+      if (evalRes.job.fechaPublicacion) dateMap.set(evalRes.job.link, evalRes.job.fechaPublicacion);
+      candidates.push(evalRes.job);
+    } else if (evalRes.status !== 'SKIP') {
+      updates.set(idx, [evalRes.status, evalRes.reason]);
+    }
+  });
+  return { sheet, statusRows, candidates, updates, dateMap };
+}
+
+/**
+ * Persiste en lote los nuevos estados (Estado_ELT y Motivo) en Raw_Vacantes.
+ */
+function applyRawJobStatuses(sheet, statusRows, updates) {
+  if (!sheet || !statusRows || statusRows.length === 0 || !updates || updates.size === 0) return 0;
+  updates.forEach((pair, idx) => {
+    if (idx >= 0 && idx < statusRows.length) statusRows[idx] = pair;
+  });
+  sheet.getRange(2, 11, statusRows.length, 2).setValues(statusRows);
+  return updates.size;
+}
+
+/**
+ * Construye una vacante curada con heurística determinística cuando Gemini no responde.
+ */
+function buildFallbackCuratedJob(job) {
+  const cleanDesc = cleanSyntheticReqs(job.description || '', true);
+  if (!cleanDesc || cleanDesc.length < 30) return null;
+  return {
+    fecha: job.fechaPublicacion || '',
+    titulo: job.title,
+    empresa: job.company || '',
+    modalidad: 'Remoto',
+    ubicacion: job.location || 'Global',
+    requisitos: cleanDesc.substring(0, 600),
+    enlace: job.link,
+    idioma: job.idioma || detectLanguage(job.title, job.link, cleanDesc),
+    categoria: detectCategory(job.title, cleanDesc)
+  };
+}
+
+/**
+ * Incrementa y retorna de forma persistente el contador de vistas.
  */
 function recordPageView() {
   try {

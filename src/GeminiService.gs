@@ -71,36 +71,47 @@ function fetchGeminiRawBatches(buildReqFn, count) {
 function fetchGeminiBatchesWithFallback(prompt, chunks, apiKey, schema) {
   const raws = fetchGeminiRawBatches((model, idx) => buildGeminiFetchReq(prompt, chunks[idx], apiKey, schema, model), chunks.length);
   const aprobadas = [];
-  raws.forEach(raw => { if (raw) aprobadas.push(...parseGeminiResponse(raw)); });
-  return aprobadas;
+  let hadSuccessResponse = false;
+  raws.forEach(raw => {
+    if (raw) {
+      hadSuccessResponse = true;
+      aprobadas.push(...parseGeminiResponse(raw));
+    }
+  });
+  return { aprobadas, hadSuccessResponse };
+}
+
+/**
+ * Filtra y enriquece las vacantes candidatas devolviendo aprobadas y estado de respuesta IA.
+ */
+function curateJobsWithStatus(candidateJobs) {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey || !candidateJobs || candidateJobs.length === 0) return { aprobadas: [], hadSuccessResponse: false };
+  const batchSize = typeof GEMINI_BATCH_SIZE !== 'undefined' ? GEMINI_BATCH_SIZE : 25;
+  const cap = typeof MAX_ENRICH_CANDIDATES !== 'undefined' ? MAX_ENRICH_CANDIDATES : 75;
+  const pool = candidateJobs.slice(0, cap);
+  const chunks = [];
+  for (let i = 0; i < pool.length; i += batchSize) chunks.push(pool.slice(i, i + batchSize));
+  const res = fetchGeminiBatchesWithFallback(buildSystemPrompt(), chunks, apiKey, getGeminiResponseSchema());
+  Logger.log(`Gemini aprobó ${res.aprobadas.length} de ${pool.length} vacantes (${chunks.length} lotes máx. por modelo).`);
+  return res;
 }
 
 /**
  * Filtra y enriquece las vacantes candidatas en lotes paralelos con fallback multi-modelo.
  */
 function curateJobsWithGemini(candidateJobs) {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey || !candidateJobs || candidateJobs.length === 0) return [];
-
-  const batchSize = typeof GEMINI_BATCH_SIZE !== 'undefined' ? GEMINI_BATCH_SIZE : 25;
-  const cap = typeof MAX_ENRICH_CANDIDATES !== 'undefined' ? MAX_ENRICH_CANDIDATES : 75;
-  const pool = candidateJobs.slice(0, cap);
-  const chunks = [];
-
-  for (let i = 0; i < pool.length; i += batchSize) chunks.push(pool.slice(i, i + batchSize));
-  const aprobadas = fetchGeminiBatchesWithFallback(buildSystemPrompt(), chunks, apiKey, getGeminiResponseSchema());
-  Logger.log(`Gemini aprobó ${aprobadas.length} de ${pool.length} vacantes (${chunks.length} lotes máx. por modelo).`);
-  return aprobadas;
+  return curateJobsWithStatus(candidateJobs).aprobadas;
 }
 
 const PROMPT_NICHES_LIST = [
-  "- Tecnología, Desarrollo e IA / Technology, Development, and AI (Software Engineer, Frontend, Backend, Fullstack, IA/AI, Data).",
-  "- Infraestructura, Cloud y DevOps / Infrastructure, Cloud, and DevOps (DevOps, SRE, Cloud, AWS, Azure, GCP, SysAdmin, Soporte TI / IT Support).",
-  "- Ventas, Prospección y Comercial / Sales, Prospecting, and Commercial (SDR, BDR, Sales Closers, Account Executives).",
+  "- Tecnología, Desarrollo e IA / Technology, Development, and AI (Software Engineer, Developer, Tech Lead, Líder Técnico, Full-Stack, Salesforce, QA Automatizador, Data Engineer, Business Analytics, IA/AI).",
+  "- Infraestructura, Cloud y DevOps / Infrastructure, Cloud, and DevOps (DevOps, SRE, Cloud Technical Lead, Arquitecto de Integraciones, AWS, Azure, GCP, SysAdmin, Analista TI, IT Service Manager).",
+  "- Ventas, Prospección y Comercial / Sales, Prospecting, and Commercial (SDR, BDR, Sales Closers, Account Executive).",
   "- Asistencia Remota y Administración / Remote Assistance and Administration (Virtual Assistant, Data Entry, Scheduling, Back Office).",
-  "- Soporte Técnico y Atención al Cliente / Technical Support and Customer Service (Customer Support, Help Desk, Call Center, Customer Success).",
-  "- Edición de Video, Diseño y Multimedia / Video Editing, Design, and Multimedia (Video Editor, Reels, Graphic Design, UI/UX, Multimedia).",
-  "- Marketing Digital y Redes Sociales / Digital Marketing and Social Media (Community Manager, Ads, Copywriting, SEO, E-commerce).",
+  "- Soporte Técnico y Atención al Cliente / Technical Support and Customer Service (Customer Support, Help Desk, Call Center, Customer Success, Billing Success, Onboarding & Implementation, Monitoreo y Experiencia, Agente Servicio).",
+  "- Edición de Video, Diseño y Multimedia / Video Editing, Design, and Multimedia (Video Editor, Reels, Graphic Design, Diseñador de Producto UX/UI, Multimedia).",
+  "- Marketing Digital y Redes Sociales / Digital Marketing and Social Media (Community Manager, Growth Marketing, Marketing Manager, Junior Marketing, Ads, Copywriting, SEO, E-commerce).",
   "- Educación y Capacitación / Education and Training (Tutors, Virtual Teachers, Instructional Designers).",
   "- Finanzas y Contabilidad / Finance and Accounting (Accounting Assistants, Billing, Collections, Bookkeeper).",
   "- Traducción y Transcripción / Translation and Transcription (Translators, Transcribers, Bilingual Interpreters).",
@@ -109,8 +120,8 @@ const PROMPT_NICHES_LIST = [
   "- Salud, Telemedicina y Bienestar / Healthcare, Telemedicine, and Wellness (Medical Billing, Health Coaches, Psychologists, Patient Coordinators).",
   "- Legal, Cumplimiento y Propiedad Intelectual / Legal, Compliance, and Intellectual Property (Remote Paralegals, Contract Managers, Compliance, Data Privacy).",
   "- Entrenamiento de IA y Calidad de Datos / AI Training and Data Quality (AI Trainers, Data Annotators, RLHF Evaluators, QA Testers).",
-  "- Logística, Cadena de Suministro y Compras / Logistics, Supply Chain, and Procurement (Supply Chain Analyst, Dispatchers, Procurement, Freight Brokers).",
-  "- Ciberseguridad y Auditoría / Cybersecurity and Auditing (SOC Analyst, Pentester, Information Security, IT Auditing).",
+  "- Logística, Cadena de Suministro y Compras / Logistics, Supply Chain, and Procurement (Supply Chain Analyst, Logistics & Transportation, Dispatchers, Procurement, Freight Brokers).",
+  "- Ciberseguridad y Auditoría / Cybersecurity and Auditing (SOC Analyst, Pentester, Security Consulting Architect, Information Security, IT Auditing).",
   "- Bienes Raíces y Seguros / Real Estate and Insurance (Real Estate Virtual Assistant, Transaction Coordinator, Claims Adjusters)."
 ];
 
@@ -203,4 +214,29 @@ function parseGeminiResponse(rawResponse) {
     Logger.log("Error al deserializar la respuesta JSON de Gemini: " + e.message);
     return [];
   }
+}
+
+/**
+ * Resuelve la curación IA de un lote enriquecido o aplica heurística si la API falla.
+ */
+function resolveEltCuratedBatch(enriched, updates) {
+  if (!enriched || enriched.length === 0) return [];
+  const res = typeof curateJobsWithStatus === 'function' ? curateJobsWithStatus(enriched) : { aprobadas: [], hadSuccessResponse: false };
+  if (res.hadSuccessResponse) {
+    const approvedLinks = new Set(res.aprobadas.map(j => String(j.enlace || '').trim()));
+    enriched.forEach(j => {
+      if (approvedLinks.has(j.link)) updates.set(j._rawIdx, ['PUBLICADA', 'Aprobada y etiquetada por IA']);
+      else updates.set(j._rawIdx, ['DESCARTADA', 'Descartada por curaduría IA']);
+    });
+    return res.aprobadas;
+  }
+  const fallback = [];
+  enriched.forEach(j => {
+    const item = j.modalidad === 'Remoto' ? buildFallbackCuratedJob(j) : null;
+    if (item) {
+      fallback.push(item);
+      updates.set(j._rawIdx, ['PUBLICADA', 'Publicada con etiquetado heurístico']);
+    }
+  });
+  return fallback;
 }

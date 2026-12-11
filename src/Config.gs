@@ -2,7 +2,13 @@
 // MÓDULO: CONFIGURACIÓN GENERAL DEL SISTEMA (Config.gs)
 // ========================================================
 
-const VERSION_SISTEMA = "2.9.5";
+const VERSION_SISTEMA = "3.0.0";
+const RAW_SHEET_NAME = "Raw_Vacantes";
+const RAW_SHEET_HEADERS = [
+  "Fecha Publicación", "Fecha Ingesta", "Fuente", "Título", "Empresa",
+  "Modalidad Cruda", "Ubicación Cruda", "Descripción Cruda", "Sueldo Crudo",
+  "Enlace", "Estado_ELT", "Motivo"
+];
 const DIAS_MAXIMOS_FEEDS = 7; // Ingesta de feeds y APIs: analiza solo vacantes de los últimos 7 días
 const DIAS_MAXIMOS_PORTAL = 15; // Portal Web: muestra ofertas de hasta 15 días y luego se ocultan
 const HORAS_EXPIRACION_REPORTE = 24; // Horas antes de ocultar del portal una vacante marcada con pulgar abajo
@@ -62,20 +68,25 @@ const PALABRAS_CLAVE = [
   "customer support", "customer service", "soporte tecnico", "help desk", "call center",
   "moderacion", "content moderator", "customer success", "video editor", "edicion de video",
   "diseno grafico", "graphic designer", "ui/ux", "creador de contenido", "community manager",
-  "social media", "marketing digital", "copywriting", "copywriter", "seo", "e-commerce",
-  "shopify", "ejecutivo de ventas", "ventas", "sales", "sdr", "bdr", "closer de ventas",
+  "social media", "marketing digital", "growth marketing", "marketing manager", "junior marketing", "marketing",
+  "copywriting", "copywriter", "seo", "e-commerce", "ux/ui", "disenador de producto", "product designer",
+  "shopify", "ejecutivo de ventas", "account executive", "ventas", "sales", "sdr", "bdr", "closer de ventas",
   "tutor", "profesor virtual", "online tutor", "auxiliar contable", "contabilidad",
   "bookkeeper", "facturacion", "cobranza", "traductor", "translator", "interprete", "bilingue",
-  "software", "developer", "desarrollador", "programador", "engineer", "ingeniero",
-  "frontend", "backend", "fullstack", "full stack", "react", "node", "python", "javascript",
+  "software", "developer", "desarrollador", "desarrollo web", "programador", "engineer", "ingeniero",
+  "frontend", "backend", "fullstack", "full stack", "react", "node", "python", "javascript", "salesforce",
+  "tech lead", "technical lead", "lider tecnico", "product engineer", "analista ti", "it service manager",
+  "ingenier de sistemas", "ingeniero de sistemas", "qa automatizador", "arquitecto de integraciones",
   "devops", "cloud", "aws", "azure", "gcp", "kubernetes", "docker", "sre", "sysadmin",
-  "machine learning", "ia ", " ai", "data science", "data analyst", "ciberseguridad", "qa",
+  "machine learning", "ia ", " ai", "data science", "data analyst", "data engineer", "business analytics",
+  "ciberseguridad", "security consulting architect", "qa",
+  "agente servicio", "billing success", "onboarding", "implementation associate", "monitoreo",
   "project manager", "scrum master", "product owner", "product manager", "operations manager", "revops",
   "talent acquisition", "reclutador", "recruiter", "recruiting", "people operations", "hrbp", "recursos humanos", "human resources",
   "medical billing", "health coach", "telemedicina", "telemedicine", "healthcare", "patient coordinator", "psicologo",
   "paralegal", "contract manager", "compliance", "data privacy", "propiedad intelectual", "legal counsel",
   "ai trainer", "ai training", "data annotator", "rlhf", "qa tester", "data quality",
-  "supply chain", "dispatcher", "procurement", "freight broker", "logistica", "compras",
+  "supply chain", "dispatcher", "procurement", "freight broker", "logistica", "logistics", "transportation", "compras",
   "soc analyst", "pentester", "information security", "cybersecurity", "auditoria", "auditor",
   "real estate", "transaction coordinator", "claims adjuster", "bienes raices", "seguros", "insurance"
 ];
@@ -131,6 +142,29 @@ function getTargetSheet() {
     return sheet;
   } catch (error) {
     Logger.log("Error crítico al abrir Google Sheets: " + error.message);
+    return null;
+  }
+}
+
+/**
+ * Obtiene o crea automáticamente la pestaña de ingesta cruda ELT (Raw_Vacantes).
+ * @return {GoogleAppsScript.Spreadsheet.Sheet|null} Pestaña cruda o null si falla acceso.
+ */
+function getRawSheet() {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const id = String(props.getProperty("SPREADSHEET_ID") || "").trim();
+    const ss = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss) return null;
+    let sheet = ss.getSheetByName(RAW_SHEET_NAME);
+    if (!sheet) {
+      sheet = ss.insertSheet(RAW_SHEET_NAME);
+      sheet.getRange(1, 1, 1, RAW_SHEET_HEADERS.length).setValues([RAW_SHEET_HEADERS]).setFontWeight("bold");
+      sheet.setFrozenRows(1);
+    }
+    return sheet;
+  } catch (e) {
+    Logger.log("Aviso al abrir pestaña Raw_Vacantes: " + e.message);
     return null;
   }
 }

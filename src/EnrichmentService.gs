@@ -204,3 +204,22 @@ function enrichCandidateJobs(candidateJobs, deadline) {
   Logger.log(`Enriquecimiento profundo: ${enriched.length} de ${subset.length} candidatas válidas (${toFetch.length} URLs consultadas).`);
   return enriched;
 }
+
+/**
+ * Filtra candidatas válidas y prioriza Español y fuentes Worldwide confirmadas.
+ */
+function prioritizeCandidates(rawJobs) {
+  const rank = j => {
+    let score = 0;
+    const descLen = String(j.description || '').length;
+    if (j.idioma === 'Español') score += descLen >= 60 ? 6 : 2;
+    if (j.worldwideConfirmed) score += 3;
+    if (isRemoteBoardUrl(j.link)) score += 1;
+    if (!isRemoteBoardUrl(j.link) && descLen < 120) score -= 1;
+    if (String(j.link || '').toLowerCase().includes('himalayas.app') && !j.worldwideConfirmed) score -= 2;
+    return score;
+  };
+  return rawJobs
+    .filter(j => matchesKeywords(j.title, j.description, j.location) && !isExcludedRole(j.title, j.description, j.location, j.link))
+    .sort((a, b) => rank(b) - rank(a));
+}

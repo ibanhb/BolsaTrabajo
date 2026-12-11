@@ -6,6 +6,87 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ---
 
+## [3.0.0] - 2026-12-11
+### 🧱 Reestructuración ELT — Paso 1: Ingesta Cruda (`Raw_Vacantes`)
+#### Planeación y Causa Raíz
+Para evitar perder candidatas válidas por topes tempranos (`MAX_ENRICH_CANDIDATES = 75`) o fallos puntuales de IA antes de guardar, se introduce la fase **Extract + Load** desacoplada en una pestaña dedicada **`Raw_Vacantes`** dentro del mismo Google Sheet.
+
+#### Cambios Implementados
+* **Added:** `RAW_SHEET_NAME`, `RAW_SHEET_HEADERS` y `getRawSheet()` (creación automática e idempotente de `Raw_Vacantes`) en [src/Config.gs](src/Config.gs).
+* **Added:** `getRawLinks()` y `saveRawJobsToStaging()` en [src/DatabaseService.gs](src/DatabaseService.gs) para almacenar las 12 columnas crudas con estado inicial `PENDIENTE` evitando duplicados contra la hoja principal y contra `Raw_Vacantes`.
+* **Added:** Extractores crudos sin prefiltrado (`extractRawRssItem`, `extractRawJsonJob` en [src/FeedsService.gs](src/FeedsService.gs); `extractRawJSearchJob`, `extractRawJoobleJob` en [src/JobApisService.gs](src/JobApisService.gs)) y el punto de entrada `ingestarVacantesCrudas()` en [src/Main.gs](src/Main.gs).
+
+### ⚙️ Reestructuración ELT — Paso 2: Transformación, Filtrado y Etiquetado
+* **Added:** `evaluateRawJobEligibility`, `getPendingRawJobs`, `applyRawJobStatuses` y `buildFallbackCuratedJob` en [src/DatabaseService.gs](src/DatabaseService.gs) para evaluar filas `PENDIENTE` de `Raw_Vacantes` y persistir en lote su estado (`PUBLICADA`, `DESCARTADA`, `DUPLICADA`) y motivo.
+* **Added:** `curateJobsWithStatus` en [src/GeminiService.gs](src/GeminiService.gs) y `resolveEltCuratedBatch` + `transformarVacantesCrudas()` en [src/Main.gs](src/Main.gs) con fallback heurístico si la API de IA no responde.
+* **Changed:** `importarVacantesDiarias()` en [src/Main.gs](src/Main.gs) ahora orquesta el ciclo ELT completo (`ingestarVacantesCrudas()` + `transformarVacantesCrudas()`).
+* **Added:** Ampliación de `PALABRAS_CLAVE` ([src/Config.gs](src/Config.gs)), `CATEGORY_RULES` y `isExplicitlyRemote` ([src/TextSanitizer.gs](src/TextSanitizer.gs)), y `PROMPT_NICHES_LIST` ([src/GeminiService.gs](src/GeminiService.gs)) para cubrir nuevos nichos (`Growth Marketing`, `Diseñador de Producto UX/UI`, `Billing Success`, `Onboarding & Implementation Associate`, `Líder Técnico`, `Analista TI`, `IT Service Manager`, `QA Automatizador`, `Ingenier de Sistemas`, `Data Engineer`, `Arquitecto de Integraciones`, `Business Analytics`, `Security Consulting Architect`, `Account Executive`, `Logistics & Transportation`, entre otros) y marcadores remotos (`homeoffice`, `fully_remote`, `remote_local`).
+
+### 🎨 Reestructuración ELT — Paso 3: Presentación, Rediseño Web y Limpieza de Orquestador
+* **Changed:** Rediseño visual completo de [src/PortalHtml.gs](src/PortalHtml.gs) con encabezado hero, pestañas segmentadas, selector de ordenamiento (`Más recientes` / `Más vistas`), fechas relativas (`Hoy`, `Ayer`, `Hace N días`), badges sin redundancia (`construirBadges`), diseño responsivo y estado vacío interactivo.
+* **Fixed:** `buildPortalRow` en [src/WebController.gs](src/WebController.gs) normaliza ubicaciones redundantes (`Remoto`, `Remote`, `Global / Remoto`) a `Global` y compacta espacios en requisitos.
+* **Cleaned:** [src/Main.gs](src/Main.gs) conserva únicamente las 3 funciones operativas del ciclo ELT (`importarVacantesDiarias`, `ingestarVacantesCrudas`, `transformarVacantesCrudas`), moviendo `prioritizeCandidates` a [src/EnrichmentService.gs](src/EnrichmentService.gs) y `resolveEltCuratedBatch` a [src/GeminiService.gs](src/GeminiService.gs) y retirando utilidades obsoletas (`probarFeeds`, `ejecutarLimpiezaDeDatos`, `ejecutarReclasificacionDeIdiomas`).
+* **Removed:** Eliminadas las rutas legadas pre-ELT (`processSingleRssItem`, `resolveJsonRemoteModality`, `mapSingleJsonJob` en [src/FeedsService.gs](src/FeedsService.gs) y `mapSingleJSearchJob`, `mapSingleJoobleJob` en [src/JobApisService.gs](src/JobApisService.gs)), simplificando todos los extractores al flujo ELT único.
+
+---
+
+## [2.9.10] - 2026-12-09
+### 🔎 Visibilidad de Vacantes con `Modalidad: Remoto` sin Palabra Repetida en Requisitos
+#### Planeación y Causa Raíz
+Vacantes reales (ej. `"Full-Stack Developer GCP (Inglés Avanzado)"` en GetOnBoard) ya tenían `Modalidad = "Remoto"` y requisitos técnicos reales en Google Sheets, pero quedaban ocultas por `buildPortalRow()` cuando ni el título, ni `Ubicación`, ni el resumen técnico incluían literalmente la palabra `"remoto"`.
+
+#### Cambios Implementados
+* **Added:** `isSyntheticPlaceholder` en [src/TextSanitizer.gs](src/TextSanitizer.gs) para distinguir descripciones reales de frases sintéticas heredadas.
+* **Fixed:** `buildPortalRow` en [src/WebController.gs](src/WebController.gs) acepta filas con `Modalidad` explícitamente remota (`isExplicitlyRemote(mod)`) cuando su descripción no es sintética ni presencial/restringida; versión actualizada a `2.9.10` en [src/Config.gs](src/Config.gs).
+
+---
+
+## [2.9.9] - 2026-12-09
+### 🖱️ Blindaje del Script del Portal (`PortalHtml.gs`) para Filtros y Pestañas de Idioma
+#### Planeación y Causa Raíz
+En contextos incrustados (iframe de Google Sites o navegadores con cookies de terceros bloqueadas), evaluar `window.sessionStorage` / `window.localStorage` fuera del `try/catch` o inyectar secuencias `</` / `\u2028` sin escapar en `JSON.stringify` podía interrumpir la ejecución del `<script>` cliente, dejando inoperantes las pestañas de idioma (`En Español`, `Inglés / Otros idiomas`) y los filtros.
+
+#### Cambios Implementados
+* **Fixed:** `leerSetStorage` y `guardarEnStorage` en [src/PortalHtml.gs](src/PortalHtml.gs) acceden a `window[storageName]` estrictamente dentro de `try/catch`.
+* **Fixed:** `renderPortalHtml` en [src/PortalHtml.gs](src/PortalHtml.gs) escapa `<` (`\u003c`) y separadores Unicode (`\u2028`/`\u2029`) dentro de `TODAS_VACANTES` y normaliza la comparación con `esIdiomaEspanol(v)`.
+* **Changed:** Versión actualizada a `2.9.9` en [src/Config.gs](src/Config.gs).
+
+---
+
+## [2.9.8] - 2026-12-09
+### 🧩 Anclaje de Columnas 0–6 ante Encabezados Heredados (`Ubicación / Descripción` en `D1:G1`)
+#### Planeación y Causa Raíz
+En hojas donde los encabezados `D1:G1` conservaban nombres heredados del formato antiguo (`"Ubicación / Modalidad"` en D1, `"Descripción / Requisitos"` en E1, `"Enlace para Postular"` en F1, `"Fuente"` en G1) mientras los datos reales ya seguían el esquema de 11 columnas (`D="Remoto"`, `E="Global"`, `F=Requisitos`, `G=URL`), el mapeo por texto mostraba `"Remoto"` como ubicación y `"Global"` como descripción de la vacante.
+
+#### Cambios Implementados
+* **Fixed:** `resolveSheetColumnMap` y `getSheetColInfo` en [src/DatabaseService.gs](src/DatabaseService.gs) verifican una muestra de filas (`sampleRows`) y, cuando la columna G (`índice 6`) contiene URLs válidas, fijan las columnas `0..6` en su posición estándar y mapean dinámicamente `Idioma`, `Categoría de Nicho`, `Vistas` y `Fecha Reporte` a partir de la columna H (`>= 7`).
+* **Changed:** `getPortalData` en [src/WebController.gs](src/WebController.gs) pasa las filas de muestra a `resolveSheetColumnMap`; versión actualizada a `2.9.8` en [src/Config.gs](src/Config.gs).
+
+---
+
+## [2.9.7] - 2026-12-09
+### 🔒 Mapeo 1-a-1 de Columnas y Protección Antidestrucción en `cleanCorruptedRows`
+#### Planeación y Causa Raíz
+Si un encabezado no estándar desplazaba o colisionaba con columnas por defecto, `resolveSheetColumnMap` podía asignar el mismo índice a dos campos distintos y `cleanCorruptedRows()` podía sobrescribir/limpiar masivamente la hoja de cálculo.
+
+#### Cambios Implementados
+* **Fixed:** `resolveSheetColumnMap` en [src/DatabaseService.gs](src/DatabaseService.gs) garantiza asignación estricta 1-a-1 sin reutilizar columnas ya asignadas.
+* **Added:** Guardia antidestrucción en `cleanCorruptedRows()` ([src/DatabaseService.gs](src/DatabaseService.gs)) que aborta automáticamente sin borrar ni modificar el Sheet si las filas resultantes fueran menores al 50% del total.
+* **Changed:** Versión actualizada a `2.9.7` en [src/Config.gs](src/Config.gs).
+
+---
+
+## [2.9.6] - 2026-12-09
+### 🛟 Corrección de Colisión en Encabezados de Google Sheets (`0` Vacantes Visibles)
+#### Planeación y Causa Raíz
+En hojas con encabezados compuestos (ej. `"Descripción del Puesto"`, `"Enlace del Puesto"` o `"Fecha Reportado"`), `resolveSheetColumnMap` sobrescribía las columnas de `titulo` o `fecha` hacia celdas vacías o distintas, haciendo que `buildPortalRow` filtrara todas las filas (`Todas - Global (0)`).
+
+#### Cambios Implementados
+* **Fixed:** Añadido `detectHeaderField` y guardia de primera coincidencia (`!seen.has(field)`) en [src/DatabaseService.gs](src/DatabaseService.gs) evitando colisiones entre subcadenas y columnas posteriores.
+* **Added:** `mapPortalRows` y respaldo automático en `getPortalData()` ([src/WebController.gs](src/WebController.gs)) para usar `SHEET_DEFAULT_COLS` (conservando `Idioma` y `Categoría de Nicho` detectados) si el mapeo dinámico diera 0 resultados; versión actualizada a `2.9.6` en [src/Config.gs](src/Config.gs).
+
+---
+
 ## [2.9.5] - 2026-12-09
 ### 📊 Lectura Dinámica de Columnas `Idioma` y `Categoría de Nicho` en Google Sheets
 #### Planeación y Causa Raíz

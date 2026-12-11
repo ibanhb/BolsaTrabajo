@@ -98,31 +98,25 @@ function extractRssNodeData(item, isAtom, ns) {
 }
 
 /**
- * Procesa un nodo individual de RSS/Atom y genera el objeto de vacante si es válido.
+ * Extrae una vacante cruda desde RSS/Atom sin filtrar por modalidad ni nicho (modelo ELT).
  */
-function processSingleRssItem(item, isAtom, ns, existingLinks, dateMap) {
+function extractRawRssItem(item, isAtom, ns, existingLinks, dateMap) {
   const data = extractRssNodeData(item, isAtom, ns);
   const link = (data.link || '').trim();
-  const fullDesc = data.desc.replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
-  if (!link || existingLinks.has(link) || isExcludedRole(data.title, fullDesc, data.region, link)) return null;
-
+  const title = String(data.title || '').trim();
+  if (!link || !title || existingLinks.has(link)) return null;
   const fecha = normalizeDate(data.date);
   if (!isRecentDate(fecha, DIAS_MAXIMOS_FEEDS)) return null;
-  if (!isConfirmedRemote(data.title, fullDesc, data.region, link)) return null;
-
-  const ww = isWorldwideText(`${data.region} ${data.title} ${fullDesc}`);
+  const fullDesc = data.desc.replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
   dateMap.set(link, fecha);
   return {
-    title: data.title, link, fechaPublicacion: fecha, modalidad: "Remoto",
-    location: ww ? (data.region || 'Global') : '',
-    worldwideConfirmed: ww,
-    description: fullDesc.substring(0, 1800),
-    idioma: detectLanguage(data.title, link, fullDesc), source: "RSS"
+    title, company: '', link, fechaPublicacion: fecha, rawModality: '',
+    rawLocation: data.region || '', description: fullDesc.substring(0, 2500), source: 'RSS'
   };
 }
 
 /**
- * Procesa la respuesta de un feed RSS o Atom y extrae vacantes no duplicadas.
+ * Procesa la respuesta de un feed RSS o Atom y extrae vacantes crudas no duplicadas.
  */
 function parseRssResponse(urlFeed, response, existingLinks, dateMap) {
   if (!response || response.getResponseCode() !== 200) return [];
@@ -137,7 +131,7 @@ function parseRssResponse(urlFeed, response, existingLinks, dateMap) {
     const items = isAtom ? (ns ? root.getChildren('entry', ns) : root.getChildren('entry')) : (root.getChild('channel') ? root.getChild('channel').getChildren('item') : []);
 
     items.slice(0, 100).forEach(item => {
-      const job = processSingleRssItem(item, isAtom, ns, existingLinks, dateMap);
+      const job = extractRawRssItem(item, isAtom, ns, existingLinks, dateMap);
       if (job) vacantes.push(job);
     });
   } catch (e) {
@@ -147,44 +141,27 @@ function parseRssResponse(urlFeed, response, existingLinks, dateMap) {
 }
 
 /**
- * Determina modalidad remota estricta: null si presencial o mixta sin indicio, 'Remoto' si confirmada.
+ * Extrae una vacante cruda de una API JSON sin prefiltrar modalidad/región (modelo ELT).
  */
-function resolveJsonRemoteModality(job, fuente, title, fullDesc, loc) {
+function extractRawJsonJob(job, fuente, existingLinks, dateMap) {
   const attrs = job.attributes || {};
-  if (job.remote === false || attrs.remote === false) return null;
-  if (attrs.remote_modality === 'no_remote' || attrs.remote_modality === 'hybrid' || attrs.remote_modality === 'remote_local') return null;
-  if (isPresentialJob(title, `${fullDesc} ${loc}`)) return null;
-
-  const apiRemote = job.remote === true || attrs.remote === true || attrs.remote_modality === 'fully_remote';
-  if (apiRemote || hasRemoteIndications(title, fullDesc, loc) || isTrustedRemoteSource(fuente.name, '')) return 'Remoto';
-  return null;
-}
-
-/**
- * Mapea un elemento individual de un endpoint JSON a una vacante estandarizada.
- */
-function mapSingleJsonJob(job, fuente, existingLinks, dateMap) {
   const link = String(job.url || (job.links && job.links.public_url) || '').trim();
-  const title = String(job.title || job.position || (job.attributes && job.attributes.title) || '');
-  const rawDesc = String(job.description || (job.attributes && job.attributes.description) || '').replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
-  const rawLoc = String(job.candidate_required_location || job.location || '').trim();
-  if (!link || existingLinks.has(link) || isExcludedRole(title, rawDesc, rawLoc, link)) return null;
-
-  const rawDate = job.publication_date || job.date || job.created_at || job.epoch || (job.attributes && (job.attributes.published_at || job.attributes.created_at));
+  const title = String(job.title || job.position || attrs.title || '').trim();
+  if (!link || !title || existingLinks.has(link)) return null;
+  const rawDate = job.publication_date || job.date || job.created_at || job.epoch || attrs.published_at || attrs.created_at;
   const fecha = normalizeDate(rawDate);
   if (!isRecentDate(fecha, DIAS_MAXIMOS_FEEDS)) return null;
 
-  const modalidad = resolveJsonRemoteModality(job, fuente, title, rawDesc, rawLoc);
-  if (modalidad === null) return null;
-
-  const ww = isWorldwideText(`${rawLoc} ${title} ${rawDesc}`) || (fuente.name === 'RemoteOK' && !rawLoc);
+  const rawDesc = String(job.description || attrs.description || '').replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
+  const rawLoc = String(job.candidate_required_location || job.location || (Array.isArray(attrs.countries) ? attrs.countries.join(', ') : '') || '').trim();
+  const compObj = attrs.company && attrs.company.data && attrs.company.data.attributes;
+  const company = String(job.company_name || job.company || (compObj && compObj.name) || '').trim();
+  const rawMod = String(attrs.remote_modality || (job.remote === true || attrs.remote === true ? 'remote' : '') || '').trim();
   dateMap.set(link, fecha);
   return {
-    title, link, fechaPublicacion: fecha, modalidad,
-    location: rawLoc || (ww ? 'Global' : ''),
-    worldwideConfirmed: ww,
-    description: rawDesc.substring(0, 1800),
-    idioma: detectLanguage(title, link, rawDesc), source: fuente.name
+    title, company, link, fechaPublicacion: fecha, rawModality: rawMod,
+    rawLocation: rawLoc, salary: String(job.salary || '').trim(),
+    description: rawDesc.substring(0, 2500), source: fuente.name
   };
 }
 
@@ -200,7 +177,7 @@ function parseJsonResponse(fuente, response, existingLinks, dateMap) {
     const rawJobs = json.jobs || json.data || (Array.isArray(json) ? json.slice(1) : []);
 
     rawJobs.slice(0, 100).forEach(job => {
-      const item = mapSingleJsonJob(job, fuente, existingLinks, dateMap);
+      const item = extractRawJsonJob(job, fuente, existingLinks, dateMap);
       if (item) vacantes.push(item);
     });
   } catch (e) {
