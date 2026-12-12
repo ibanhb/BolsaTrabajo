@@ -27,6 +27,7 @@ Para evitar perder candidatas válidas por topes tempranos (`MAX_ENRICH_CANDIDAT
 * **Fixed:** `buildPortalRow` en [src/WebController.gs](src/WebController.gs) normaliza ubicaciones redundantes (`Remoto`, `Remote`, `Global / Remoto`) a `Global` y compacta espacios en requisitos.
 * **Cleaned:** [src/Main.gs](src/Main.gs) conserva únicamente las 3 funciones operativas del ciclo ELT (`importarVacantesDiarias`, `ingestarVacantesCrudas`, `transformarVacantesCrudas`), moviendo `prioritizeCandidates` a [src/EnrichmentService.gs](src/EnrichmentService.gs) y `resolveEltCuratedBatch` a [src/GeminiService.gs](src/GeminiService.gs) y retirando utilidades obsoletas (`probarFeeds`, `ejecutarLimpiezaDeDatos`, `ejecutarReclasificacionDeIdiomas`).
 * **Removed:** Eliminadas las rutas legadas pre-ELT (`processSingleRssItem`, `resolveJsonRemoteModality`, `mapSingleJsonJob` en [src/FeedsService.gs](src/FeedsService.gs) y `mapSingleJSearchJob`, `mapSingleJoobleJob` en [src/JobApisService.gs](src/JobApisService.gs)), simplificando todos los extractores al flujo ELT único.
+* **Fixed:** `getSheetSampleRows` / `ensureTrackingHeaders` en [src/DatabaseService.gs](src/DatabaseService.gs) y `normalizePortalFields` / `getPortalData` en [src/WebController.gs](src/WebController.gs) ahora muestrean filas recientes además de las iniciales, normalizan encabezados heredados en `A..G` y reparan/bloquean filas donde una URL aparezca desplazada en `Descripción`.
 
 ---
 

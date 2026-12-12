@@ -66,14 +66,27 @@ function resolveSheetColumnMap(headerRow, sampleRows) {
 }
 
 /**
+ * Obtiene filas de muestra (primeras 3 y últimas 5) para detectar correctamente columnas reales.
+ */
+function getSheetSampleRows(sheet, lastRow, width) {
+  if (!sheet || lastRow <= 1) return [];
+  const total = lastRow - 1;
+  const top = sheet.getRange(2, 1, Math.min(3, total), width).getValues();
+  if (total <= 3) return top;
+  const tailCount = Math.min(5, total - 3);
+  const tail = sheet.getRange(lastRow - tailCount + 1, 1, tailCount, width).getValues();
+  return [...top, ...tail];
+}
+
+/**
  * Obtiene el mapa de columnas y total de columnas activas de una hoja de cálculo.
  */
 function getSheetColInfo(sheet) {
   if (!sheet || typeof sheet.getLastColumn !== 'function') return { colMap: SHEET_DEFAULT_COLS, width: 11 };
   const width = Math.max(sheet.getLastColumn(), 11);
   const headers = sheet.getRange(1, 1, 1, width).getValues()[0];
-  const hasRows = typeof sheet.getLastRow === 'function' && sheet.getLastRow() > 1;
-  const sampleRows = hasRows ? sheet.getRange(2, 1, Math.min(5, sheet.getLastRow() - 1), width).getValues() : [];
+  const lastRow = typeof sheet.getLastRow === 'function' ? sheet.getLastRow() : 0;
+  const sampleRows = getSheetSampleRows(sheet, lastRow, width);
   return { colMap: resolveSheetColumnMap(headers, sampleRows), width };
 }
 
@@ -221,7 +234,7 @@ function cleanCorruptedRows() {
 }
 
 /**
- * Asegura los encabezados Vistas y Fecha Reporte sin sobrescribir columnas ya usadas.
+ * Asegura los encabezados estándar de tracking y corrige encabezados heredados desfasados en A..G.
  */
 function ensureTrackingHeaders(sheet) {
   if (!sheet) return;
@@ -231,6 +244,10 @@ function ensureTrackingHeaders(sheet) {
     if (!String(headers[0] || '').trim()) sheet.getRange(1, 10).setValue('Vistas');
     if (!String(headers[1] || '').trim()) sheet.getRange(1, 11).setValue('Fecha Reporte');
     return;
+  }
+  const h7 = sheet.getRange(1, 1, 1, 7).getValues()[0];
+  if (colMap.enlace === 6 && detectHeaderField(normalizeText(String(h7[5] || '')).trim()) === 'enlace') {
+    sheet.getRange(1, 1, 1, 7).setValues([['Fecha', 'Título del Puesto', 'Empresa', 'Modalidad', 'Ubicación', 'Descripción', 'Enlace']]);
   }
   if (colMap.vistas >= 0 && !String(sheet.getRange(1, colMap.vistas + 1).getValue() || '').trim()) {
     sheet.getRange(1, colMap.vistas + 1).setValue('Vistas');

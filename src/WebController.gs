@@ -28,29 +28,44 @@ function resolvePortalLanguage(title, link, rawLang) {
 }
 
 /**
+ * Repara campos desfasados cuando una URL aparece en Descripción/Requisitos o falta enlace válido.
+ */
+function normalizePortalFields(row, c) {
+  let rawLoc = String(row[c.ubicacion] || '').trim();
+  let reqs = String(row[c.requisitos] || '').trim();
+  let link = String(row[c.enlace] || '').trim();
+  if (/^https?:\/\//i.test(reqs)) {
+    if (!/^https?:\/\//i.test(link)) link = reqs;
+    reqs = rawLoc && !/^https?:\/\//i.test(rawLoc) ? rawLoc : '';
+    rawLoc = 'Global';
+  }
+  if (!reqs || /^https?:\/\//i.test(reqs) || !/^https?:\/\//i.test(link)) return null;
+  return { rawLoc, reqs, link };
+}
+
+/**
  * Mapea y valida una fila individual leída de la hoja de cálculo según sus encabezados reales.
  */
 function buildPortalRow(row, colMap) {
   const c = colMap || SHEET_DEFAULT_COLS;
   const title = String(row[c.titulo] || '').trim();
   const mod = String(row[c.modalidad] || '').trim().toLowerCase();
-  const rawLoc = String(row[c.ubicacion] || '').trim();
-  const reqs = row[c.requisitos];
-  const link = String(row[c.enlace] || '').trim();
-  if (!title || isExcludedRole(title, reqs, rawLoc, link)) return null;
+  const norm = normalizePortalFields(row, c);
+  if (!title || !norm || isExcludedRole(title, norm.reqs, norm.rawLoc, norm.link)) return null;
   if (mod.includes("presencial") || mod.includes("hibrid") || isReportExpired(row[c.fechaReporte])) return null;
 
   const dateStr = parseYmdDate(row[c.fecha]);
-  const remoteOk = isConfirmedRemote(title, reqs, rawLoc, link) || (isExplicitlyRemote(mod) && !isSyntheticPlaceholder(reqs));
+  const remoteOk = isConfirmedRemote(title, norm.reqs, norm.rawLoc, norm.link) || (isExplicitlyRemote(mod) && !isSyntheticPlaceholder(norm.reqs));
   if (!isRecentDate(dateStr, DIAS_MAXIMOS_PORTAL) || !remoteOk) return null;
 
-  const lang = resolvePortalLanguage(title, link, row[c.idioma]);
-  const rawCat = String(row[c.categoria] || detectCategory(title, reqs)).trim();
-  const cleanLoc = stripSyntheticRemoteText(rawLoc).replace(/\s*\/\s*remoto/gi, '').replace(/^(?:remoto|remote)$/i, '').trim() || 'Global';
+  const lang = resolvePortalLanguage(title, norm.link, row[c.idioma]);
+  const rawCat = String(row[c.categoria] || detectCategory(title, norm.reqs)).trim();
+  let cleanLoc = stripSyntheticRemoteText(norm.rawLoc).replace(/\s*\/\s*remoto/gi, '').replace(/^(?:remoto|remote)$/i, '').trim() || 'Global';
+  if (cleanLoc.length > 35) cleanLoc = 'Global';
   return {
     fecha: dateStr, titulo: title, empresa: String(row[c.empresa] || 'Empresa').trim(),
     modalidad: "Remoto", ubicacion: cleanLoc,
-    requisitos: cleanSyntheticReqs(reqs, true).replace(/\s+/g, ' ').trim(), enlace: link, idioma: lang,
+    requisitos: cleanSyntheticReqs(norm.reqs, true).replace(/\s+/g, ' ').trim(), enlace: norm.link, idioma: lang,
     categoria: rawCat === 'General / Remoto' ? 'General' : rawCat,
     vistas: Math.max(0, parseInt(row[c.vistas] || 0, 10) || 0),
     reportada: Boolean(row[c.fechaReporte] && String(row[c.fechaReporte]).trim())
@@ -103,7 +118,8 @@ function getPortalData(totalVisitas) {
   const values = sheet.getDataRange().getValues();
   if (!values || values.length <= 1) return { vacantes: [], empresas: [], categorias: [], totalVisitas: 1 };
 
-  const colMap = resolveSheetColumnMap(values[0], values.slice(1, 6));
+  const sampleRows = [...values.slice(1, 4), ...values.slice(-5)];
+  const colMap = resolveSheetColumnMap(values[0], sampleRows);
   const rows = values.slice(1).reverse();
   let res = mapPortalRows(rows, colMap);
   if (res.vacantes.length === 0) {
