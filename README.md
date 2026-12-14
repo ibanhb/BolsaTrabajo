@@ -214,12 +214,3 @@ Si cuentas con registros históricos en la hoja de cálculo y deseas actualizar 
 1. En el editor de Apps Script, selecciona la función `ejecutarReclasificacionDeIdiomas` en el menú desplegable superior.
 2. Haz clic en **Ejecutar**.
 3. El clasificador evaluará en bloque todas las filas mediante sus enlaces y títulos, asignando `Español` o `Inglés` en una sola operación de escritura (`setValues()`), tomando menos de 2 segundos sin consumir llamadas a Gemini.
-
----
-
-## 💰 7. Oportunidades de Monetización
-
-1. **Setup Fee a Comunidades (Skool / Circle / Discord):** Venta de la configuración e integración inicial del portal de empleo exclusivo para sus miembros ($300 - $800 USD pago único).
-2. **Mantenimiento Mensual:** Mantenimiento de fuentes, monitoreo de cuotas y actualización de palabras clave ($50 - $150 USD/mes).
-3. **Plataforma de Vacantes Patrocinadas:** Permitir a empresas de la comunidad pagar por destacar sus vacantes en los primeros lugares de la lista.
-4. **Newsletter Automatizada de Empleo:** Conectar la misma hoja de cálculo para enviar un resumen semanal por email a los suscriptores.
